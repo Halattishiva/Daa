@@ -1,0 +1,2339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="MedDispatch — Real-time Emergency Healthcare System with live map routing, Dijkstra pathfinding on actual Bangalore roads.">
+  <title>🚑 MedDispatch — Live Emergency Response System</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <!-- Leaflet Routing Machine -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css"/>
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <!-- PWA -->
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icon-192x192.png">
+  <meta name="theme-color" content="#f43f5e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+
+  <style>
+    /* ═══════════════════════════════════
+       DESIGN TOKENS
+    ═══════════════════════════════════ */
+    :root {
+      --bg:       #07090f;
+      --surface:  rgba(12,17,32,0.92);
+      --surface2: rgba(18,26,48,0.85);
+      --border:   rgba(255,255,255,0.08);
+      --border2:  rgba(255,255,255,0.14);
+
+      --cyan:    #00e5ff;
+      --cyan-d:  rgba(0,229,255,0.1);
+      --indigo:  #6366f1;
+      --violet:  #8b5cf6;
+      --emerald: #10b981;
+      --amber:   #f59e0b;
+      --rose:    #f43f5e;
+      --sky:     #38bdf8;
+
+      --text:  #e2e8f0;
+      --text2: #94a3b8;
+      --text3: #475569;
+
+      --font: 'Outfit', sans-serif;
+      --mono: 'JetBrains Mono', monospace;
+      --t:    0.25s;
+      --ease: cubic-bezier(0.4,0,0.2,1);
+      --spring: cubic-bezier(0.34,1.56,0.64,1);
+
+      --panel-w: 380px;
+      --nav-h:   60px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--cyan); }
+
+    /* ═══════════════════════════════════
+       AUTH OVERLAY
+    ═══════════════════════════════════ */
+    #authOverlay {
+      position: fixed; inset: 0; z-index: 9000;
+      background: var(--bg);
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px;
+      transition: opacity .5s var(--ease);
+    }
+    #authOverlay.hide { opacity: 0; pointer-events: none; }
+
+    .auth-card {
+      width: 100%; max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--border2);
+      border-radius: 24px;
+      padding: 40px;
+      backdrop-filter: blur(30px);
+      box-shadow: 0 30px 80px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.05);
+      animation: cardIn .5s var(--spring);
+    }
+    @keyframes cardIn { from { opacity:0; transform: translateY(30px) scale(.96); } to { opacity:1; transform: none; } }
+
+    .auth-brand { text-align: center; margin-bottom: 32px; }
+    .auth-icon {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 68px; height: 68px;
+      background: linear-gradient(135deg, var(--rose), var(--indigo));
+      border-radius: 20px; font-size: 2rem; margin-bottom: 14px;
+      box-shadow: 0 0 40px rgba(244,63,94,0.4);
+      animation: iconGlow 3s ease-in-out infinite alternate;
+    }
+    @keyframes iconGlow {
+      from { box-shadow: 0 0 30px rgba(244,63,94,0.3); }
+      to   { box-shadow: 0 0 60px rgba(99,102,241,0.5), 0 0 20px rgba(0,229,255,0.2); }
+    }
+    .auth-brand h1 { font-size: 1.7rem; font-weight: 800; letter-spacing: -.5px;
+      background: linear-gradient(120deg, #fff 40%, var(--cyan));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .auth-brand p { font-size: .82rem; color: var(--text2); margin-top: 5px; }
+
+    .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+      background: rgba(0,0,0,.35); border-radius: 12px; padding: 4px; margin-bottom: 26px; }
+    .auth-tab { padding: 9px; border: none; background: transparent; color: var(--text2);
+      border-radius: 9px; font-family: var(--font); font-size: .85rem; font-weight: 600;
+      cursor: pointer; transition: all var(--t) var(--ease); }
+    .auth-tab.active { background: rgba(255,255,255,0.08); color: var(--text);
+      box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+
+    .auth-panel { display: none; }
+    .auth-panel.active { display: block; }
+
+    .f-group { margin-bottom: 16px; }
+    .f-label { display: block; font-size: .73rem; font-weight: 700; color: var(--text2);
+      text-transform: uppercase; letter-spacing: .6px; margin-bottom: 7px; }
+    .f-wrap { position: relative; }
+    .f-wrap i { position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
+      color: var(--text3); font-size: .85rem; pointer-events: none;
+      transition: color var(--t) var(--ease); }
+    .f-input { width: 100%; padding: 11px 13px 11px 40px;
+      background: rgba(0,0,0,.4); border: 1px solid var(--border2);
+      border-radius: 10px; color: var(--text); font-family: var(--font); font-size: .9rem;
+      transition: all var(--t) var(--ease); }
+    .f-input::placeholder { color: var(--text3); }
+    .f-input:focus { outline: none; border-color: var(--cyan); background: rgba(0,229,255,.04);
+      box-shadow: 0 0 0 3px rgba(0,229,255,.1); }
+    .f-input:focus ~ i { color: var(--cyan); }
+
+    .auth-btn { width: 100%; padding: 12px; border: none; border-radius: 10px;
+      background: linear-gradient(135deg, var(--indigo), var(--violet));
+      color: #fff; font-family: var(--font); font-size: .92rem; font-weight: 700;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+      transition: all var(--t) var(--ease);
+      box-shadow: 0 4px 20px rgba(99,102,241,.35); margin-top: 6px; }
+    .auth-btn:hover { transform: translateY(-1px); box-shadow: 0 8px 28px rgba(99,102,241,.5); filter: brightness(1.08); }
+
+    .auth-hint { text-align: center; margin-top: 18px; font-size: .75rem; color: var(--text3);
+      line-height: 1.7; }
+    .auth-hint code { color: var(--cyan); font-family: var(--mono); font-size: .72rem; }
+
+    /* ═══════════════════════════════════
+       APP LAYOUT (full screen)
+    ═══════════════════════════════════ */
+    #app { display: none; height: 100vh; width: 100vw; position: relative; }
+    #app.show { display: block; }
+
+    /* MAP fills entire screen */
+    #map {
+      position: absolute; inset: 0;
+      z-index: 1;
+    }
+
+    /* Override Leaflet default light tiles attribution with dark style */
+    .leaflet-control-attribution {
+      background: rgba(255,255,255,.85) !important;
+      color: #555 !important;
+      font-size: .65rem !important;
+      backdrop-filter: blur(10px);
+      border-radius: 8px 0 0 0 !important;
+    }
+    .leaflet-control-attribution a { color: #0078A8 !important; }
+    .leaflet-control-zoom { border: 1px solid rgba(0,0,0,.15) !important; border-radius: 10px !important; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.2) !important; }
+    .leaflet-control-zoom a {
+      background: rgba(255,255,255,.92) !important; color: #333 !important;
+      border-bottom: 1px solid var(--border) !important;
+      transition: all var(--t) var(--ease) !important;
+    }
+    .leaflet-control-zoom a:hover { background: rgba(0,229,255,.15) !important; color: #0078A8 !important; }
+    .leaflet-routing-container { display: none !important; }
+
+    /* Leaflet layers control dark-themed */
+    .leaflet-control-layers {
+      background: var(--surface) !important;
+      border: 1px solid var(--border2) !important;
+      border-radius: 12px !important;
+      box-shadow: 0 4px 20px rgba(0,0,0,.4) !important;
+      backdrop-filter: blur(20px) !important;
+      color: var(--text) !important;
+      padding: 8px 12px !important;
+      font-family: var(--font) !important;
+      font-size: .8rem !important;
+    }
+    .leaflet-control-layers-toggle {
+      width: 34px !important; height: 34px !important;
+      background-size: 20px 20px !important;
+      border-radius: 8px !important;
+      background-color: var(--surface) !important;
+      border: 1px solid var(--border2) !important;
+      box-shadow: 0 2px 8px rgba(0,0,0,.3) !important;
+    }
+    .leaflet-control-layers-separator {
+      border-top-color: var(--border) !important;
+    }
+    .leaflet-control-layers label {
+      color: var(--text) !important;
+      font-weight: 500 !important;
+      padding: 3px 0 !important;
+      cursor: pointer;
+    }
+    .leaflet-control-layers label:hover {
+      color: var(--cyan) !important;
+    }
+
+    /* ═══════════════════════════════════
+       TOP NAVBAR (floating over map)
+    ═══════════════════════════════════ */
+    #topBar {
+      position: absolute; top: 0; left: 0; right: 0; z-index: 1000;
+      height: var(--nav-h);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(24px);
+      display: flex; align-items: center; padding: 0 20px; gap: 14px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .brand-icon { width: 36px; height: 36px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--rose), var(--indigo));
+      display: flex; align-items: center; justify-content: center; font-size: 1rem;
+      box-shadow: 0 4px 12px rgba(244,63,94,.4); }
+    .brand-name { font-size: 1.05rem; font-weight: 800; letter-spacing: -.3px;
+      background: linear-gradient(120deg, #fff, var(--cyan));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+
+    /* Search bar */
+    .search-bar {
+      flex: 1; max-width: 420px;
+      display: flex; align-items: center; gap: 10px;
+      background: rgba(255,255,255,.05); border: 1px solid var(--border2);
+      border-radius: 12px; padding: 8px 14px;
+      transition: all var(--t) var(--ease);
+    }
+    .search-bar:focus-within { border-color: var(--cyan); background: rgba(0,229,255,.04); }
+    .search-bar i { color: var(--text3); font-size: .85rem; }
+    .search-bar input { flex: 1; background: none; border: none; outline: none;
+      color: var(--text); font-family: var(--font); font-size: .88rem; }
+    .search-bar input::placeholder { color: var(--text3); }
+
+    /* Nav buttons */
+    .nav-btn {
+      display: flex; align-items: center; gap: 7px;
+      padding: 8px 14px; border-radius: 10px; border: 1px solid var(--border2);
+      background: rgba(255,255,255,.05); color: var(--text2); font-family: var(--font);
+      font-size: .8rem; font-weight: 600; cursor: pointer;
+      transition: all var(--t) var(--ease); flex-shrink: 0;
+    }
+    .nav-btn:hover { border-color: var(--cyan); color: var(--cyan); background: var(--cyan-d); }
+    .nav-btn.active { background: rgba(244,63,94,.12); border-color: rgba(244,63,94,.4); color: var(--rose); }
+    .nav-btn i { font-size: .8rem; }
+
+    /* Status pill */
+    .status-pill {
+      display: flex; align-items: center; gap: 7px; padding: 6px 12px;
+      border-radius: 20px; font-size: .75rem; font-weight: 600; flex-shrink: 0;
+      border: 1px solid; cursor: default;
+    }
+    .status-pill.live   { background: rgba(16,185,129,.1);  color: var(--emerald); border-color: rgba(16,185,129,.25); }
+    .status-pill.demo   { background: rgba(245,158,11,.1);  color: var(--amber);   border-color: rgba(245,158,11,.25); }
+    .status-pill .dot   { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    .status-pill.live .dot { animation: livePulse 1.5s ease-in-out infinite; }
+    @keyframes livePulse { 0%,100%{opacity:1;} 50%{opacity:.3;} }
+
+    .user-chip { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+    .avatar { width: 32px; height: 32px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--cyan), var(--indigo));
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: .85rem; color: #fff; flex-shrink: 0; }
+    .user-name { font-size: .85rem; font-weight: 600; color: var(--text); }
+    .logout-btn { width: 30px; height: 30px; border-radius: 8px; background: transparent;
+      border: 1px solid var(--border2); color: var(--text3); display: flex;
+      align-items: center; justify-content: center; font-size: .8rem; cursor: pointer;
+      transition: all var(--t) var(--ease); }
+    .logout-btn:hover { background: rgba(244,63,94,.1); border-color: var(--rose); color: var(--rose); }
+
+    /* ═══════════════════════════════════
+       LEFT CONTROL PANEL
+    ═══════════════════════════════════ */
+    #panel {
+      position: absolute;
+      top: var(--nav-h); bottom: 0; left: 0;
+      width: var(--panel-w);
+      z-index: 500;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      backdrop-filter: blur(24px);
+      display: flex; flex-direction: column;
+      overflow: hidden;
+      transition: transform .35s var(--ease);
+    }
+    #panel.collapsed { transform: translateX(calc(-100% + 0px)); }
+
+    /* Panel tabs */
+    .panel-tabs {
+      display: flex; border-bottom: 1px solid var(--border);
+      flex-shrink: 0; background: rgba(0,0,0,.2);
+    }
+    .ptab {
+      flex: 1; padding: 12px 6px; border: none; background: transparent;
+      color: var(--text2); font-family: var(--font); font-size: .75rem; font-weight: 600;
+      cursor: pointer; transition: all var(--t) var(--ease);
+      border-bottom: 2px solid transparent; display: flex; align-items: center;
+      justify-content: center; gap: 5px;
+    }
+    .ptab:hover { color: var(--text); }
+    .ptab.active { color: var(--cyan); border-bottom-color: var(--cyan); }
+
+    .panel-body { flex: 1; overflow-y: auto; padding: 16px; }
+    .panel-section { display: none; }
+    .panel-section.active { display: block; }
+
+    /* ─── Dispatch Form ─── */
+    .section-title {
+      font-size: .9rem; font-weight: 800; color: var(--text); margin-bottom: 14px;
+      display: flex; align-items: center; gap: 8px; letter-spacing: -.2px;
+    }
+    .section-title i { color: var(--rose); }
+
+    .loc-input-wrap { position: relative; margin-bottom: 10px; }
+    .loc-input-wrap i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+      font-size: .85rem; }
+    .loc-input-wrap.from i { color: var(--cyan); }
+    .loc-input-wrap.to   i { color: var(--rose); }
+    .loc-input {
+      width: 100%; padding: 11px 40px 11px 38px;
+      background: rgba(0,0,0,.35); border: 1px solid var(--border2);
+      border-radius: 10px; color: var(--text); font-family: var(--font); font-size: .85rem;
+      cursor: pointer; transition: all var(--t) var(--ease);
+    }
+    .loc-input:focus { outline: none; border-color: var(--cyan); }
+    .loc-input::placeholder { color: var(--text3); }
+    .loc-input-action { position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+      background: none; border: none; color: var(--text3); cursor: pointer;
+      font-size: .8rem; transition: color var(--t) var(--ease); padding: 4px; }
+    .loc-input-action:hover { color: var(--cyan); }
+
+    /* Connector line between from/to */
+    .loc-connector {
+      width: 2px; height: 14px; background: linear-gradient(var(--cyan), var(--rose));
+      margin: 2px 0 2px 20px; border-radius: 2px; opacity: .5;
+    }
+
+    .sev-label { font-size: .72rem; font-weight: 700; color: var(--text2);
+      text-transform: uppercase; letter-spacing: .5px; margin-bottom: 8px; margin-top: 12px; }
+    .sev-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+    .sev-btn {
+      padding: 8px 10px; border: 1px solid var(--border2); border-radius: 8px;
+      background: transparent; color: var(--text2); font-family: var(--font);
+      font-size: .77rem; font-weight: 600; cursor: pointer;
+      transition: all var(--t) var(--ease); display: flex; align-items: center; gap: 6px;
+    }
+    .sev-btn.sel-CRITICAL  { border-color: var(--rose);    background: rgba(244,63,94,.12);  color: var(--rose); }
+    .sev-btn.sel-SERIOUS   { border-color: var(--amber);   background: rgba(245,158,11,.12); color: var(--amber); }
+    .sev-btn.sel-MODERATE  { border-color: var(--violet);  background: rgba(139,92,246,.12); color: #a78bfa; }
+    .sev-btn.sel-NORMAL    { border-color: var(--emerald); background: rgba(16,185,129,.12); color: var(--emerald); }
+
+    .patient-input { width: 100%; padding: 10px 12px; margin-bottom: 10px;
+      background: rgba(0,0,0,.35); border: 1px solid var(--border2);
+      border-radius: 10px; color: var(--text); font-family: var(--font); font-size: .88rem; }
+    .patient-input:focus { outline: none; border-color: var(--cyan); }
+    .patient-input::placeholder { color: var(--text3); }
+
+    .dispatch-btn {
+      width: 100%; padding: 13px; border: none; border-radius: 10px;
+      background: linear-gradient(135deg, var(--rose), #c9184a);
+      color: #fff; font-family: var(--font); font-size: .92rem; font-weight: 700;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 9px;
+      transition: all var(--t) var(--ease);
+      box-shadow: 0 4px 20px rgba(244,63,94,.35); margin-top: 4px;
+    }
+    .dispatch-btn:hover { transform: translateY(-1px); box-shadow: 0 8px 28px rgba(244,63,94,.5); }
+    .dispatch-btn:disabled { opacity: .5; pointer-events: none; }
+
+    /* Result card */
+    .result-card {
+      background: rgba(0,229,255,.06); border: 1px solid rgba(0,229,255,.2);
+      border-radius: 12px; padding: 14px; margin-top: 14px; display: none;
+    }
+    .result-card.show { display: block; animation: slideUp .3s var(--spring); }
+    @keyframes slideUp { from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:none;} }
+    .result-head { font-size: .83rem; font-weight: 700; color: var(--cyan);
+      display: flex; align-items: center; gap: 7px; margin-bottom: 12px; }
+    .result-row { display: flex; justify-content: space-between; padding: 6px 0;
+      border-bottom: 1px solid rgba(255,255,255,.05); font-size: .8rem; }
+    .result-row:last-child { border-bottom: none; }
+    .rkey { color: var(--text2); }
+    .rval { color: var(--text); font-weight: 600; font-family: var(--mono); font-size: .77rem; }
+
+    /* ETA Banner */
+    .eta-banner {
+      background: linear-gradient(135deg, rgba(16,185,129,.15), rgba(0,229,255,.1));
+      border: 1px solid rgba(16,185,129,.3);
+      border-radius: 10px; padding: 12px 14px; margin-top: 10px;
+      display: flex; align-items: center; gap: 12px;
+    }
+    .eta-num { font-size: 2rem; font-weight: 900; color: var(--emerald);
+      font-family: var(--mono); line-height: 1; }
+    .eta-label { font-size: .72rem; color: var(--text2); line-height: 1.5; }
+    .eta-dist { font-size: .85rem; font-weight: 700; color: var(--sky);
+      font-family: var(--mono); }
+
+    /* ─── Hospitals list ─── */
+    .hosp-list { display: flex; flex-direction: column; gap: 10px; }
+    .hosp-item {
+      background: rgba(255,255,255,.03); border: 1px solid var(--border);
+      border-radius: 12px; padding: 13px; cursor: pointer;
+      transition: all var(--t) var(--ease); position: relative; overflow: hidden;
+    }
+    .hosp-item:hover { border-color: rgba(244,63,94,.35); transform: translateX(3px); }
+    .hosp-item.best-match { border-color: rgba(0,229,255,.35); background: rgba(0,229,255,.05); }
+    .hosp-item::before { content:''; position:absolute; top:0;left:0;right:0; height:2px;
+      background: linear-gradient(90deg, var(--rose), var(--violet)); opacity:0;
+      transition: opacity var(--t) var(--ease); }
+    .hosp-item.best-match::before { opacity:1; background: linear-gradient(90deg, var(--cyan), var(--emerald)); }
+    .hosp-item-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+    .hosp-marker-icon { width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center; font-size: .9rem; }
+    .hosp-marker-icon.ok   { background: rgba(16,185,129,.15); color: var(--emerald); }
+    .hosp-marker-icon.warn { background: rgba(245,158,11,.15);  color: var(--amber); }
+    .hosp-marker-icon.full { background: rgba(244,63,94,.15);   color: var(--rose); }
+    .hosp-name { font-size: .85rem; font-weight: 700; color: var(--text); }
+    .hosp-addr { font-size: .72rem; color: var(--text2); margin-top: 2px; line-height: 1.4; }
+    .hosp-dist-badge { margin-left: auto; font-size: .7rem; font-weight: 700;
+      padding: 3px 8px; border-radius: 20px; background: rgba(0,229,255,.1);
+      color: var(--cyan); border: 1px solid rgba(0,229,255,.2); white-space: nowrap; font-family: var(--mono); }
+    .bed-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .bed-pill { font-size: .68rem; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+      display: flex; align-items: center; gap: 4px; }
+    .bed-pill.icu  { background: rgba(244,63,94,.12); color: var(--rose); border: 1px solid rgba(244,63,94,.2); }
+    .bed-pill.gen  { background: rgba(16,185,129,.12); color: var(--emerald); border: 1px solid rgba(16,185,129,.2); }
+    .navigate-btn { width: 100%; padding: 7px; border-radius: 8px; border: 1px solid rgba(0,229,255,.25);
+      background: rgba(0,229,255,.07); color: var(--cyan); font-family: var(--font);
+      font-size: .75rem; font-weight: 600; cursor: pointer; margin-top: 10px;
+      transition: all var(--t) var(--ease); display: flex; align-items: center;
+      justify-content: center; gap: 6px; }
+    .navigate-btn:hover { background: rgba(0,229,255,.15); }
+
+    /* ─── History Tab ─── */
+    .hist-item { background: rgba(255,255,255,.02); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; margin-bottom: 8px; cursor: pointer;
+      transition: all var(--t) var(--ease); }
+    .hist-item:hover { border-color: var(--border2); }
+    .hist-item-row1 { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+    .hist-patient { font-size: .85rem; font-weight: 700; color: var(--text); }
+    .hist-time { margin-left: auto; font-size: .7rem; color: var(--text3); font-family: var(--mono); }
+    .hist-item-row2 { font-size: .75rem; color: var(--text2); }
+
+    /* ─── Stats tab ─── */
+    .stat-mini { background: rgba(255,255,255,.03); border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px; margin-bottom: 8px; }
+    .stat-mini-val { font-size: 1.8rem; font-weight: 900; letter-spacing: -1px;
+      font-family: var(--mono); }
+    .stat-mini-label { font-size: .72rem; color: var(--text2); margin-top: 2px; text-transform: uppercase; letter-spacing: .4px; }
+    .stat-mini-accent { width: 100%; height: 3px; border-radius: 2px; margin-top: 10px; }
+
+    /* ═══════════════════════════════════
+       RIGHT INFO PANEL (floating)
+    ═══════════════════════════════════ */
+    #infoPanel {
+      position: absolute; top: calc(var(--nav-h) + 14px); right: 14px;
+      z-index: 500; width: 280px;
+      display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+    }
+    #infoPanel > * { pointer-events: auto; }
+
+    .info-card {
+      background: var(--surface);
+      border: 1px solid var(--border2);
+      border-radius: 14px; padding: 14px;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 8px 32px rgba(0,0,0,.5);
+      animation: cardFadeIn .3s var(--ease);
+    }
+    @keyframes cardFadeIn { from{opacity:0;transform:translateY(-8px);}to{opacity:1;transform:none;} }
+    .info-card-title { font-size: .78rem; font-weight: 700; color: var(--text2);
+      text-transform: uppercase; letter-spacing: .5px; margin-bottom: 10px;
+      display: flex; align-items: center; gap: 7px; }
+    .info-card-title i { color: var(--cyan); }
+
+    /* Ambulance tracker card */
+    .amb-track { display: flex; flex-direction: column; gap: 8px; }
+    .amb-row { display: flex; align-items: center; justify-content: space-between;
+      font-size: .8rem; }
+    .amb-key { color: var(--text2); }
+    .amb-val { font-weight: 700; color: var(--text); font-family: var(--mono); font-size: .77rem; }
+    .amb-progress { height: 5px; background: rgba(255,255,255,.07);
+      border-radius: 10px; overflow: hidden; margin-top: 4px; }
+    .amb-progress-fill { height: 100%; border-radius: 10px;
+      background: linear-gradient(90deg, var(--cyan), var(--emerald));
+      transition: width 1s var(--ease); }
+
+    /* Stats mini-cards row */
+    .quick-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .qs-card { background: var(--surface); border: 1px solid var(--border2);
+      border-radius: 12px; padding: 12px; backdrop-filter: blur(20px);
+      box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+    .qs-val { font-size: 1.5rem; font-weight: 900; font-family: var(--mono); letter-spacing: -1px; }
+    .qs-label { font-size: .65rem; color: var(--text2); text-transform: uppercase;
+      letter-spacing: .4px; margin-top: 2px; }
+
+    /* ═══════════════════════════════════
+       MAP CLICK MODE INDICATOR
+    ═══════════════════════════════════ */
+    #mapMode {
+      position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+      z-index: 600; background: var(--surface); border: 1px solid var(--border2);
+      border-radius: 20px; padding: 10px 20px; font-size: .82rem; font-weight: 600;
+      display: none; align-items: center; gap: 9px; backdrop-filter: blur(20px);
+      box-shadow: 0 4px 20px rgba(0,0,0,.5); color: var(--text);
+      animation: modeIn .3s var(--spring);
+    }
+    @keyframes modeIn { from{opacity:0;transform:translateX(-50%) translateY(15px);}to{opacity:1;transform:translateX(-50%) translateY(0);} }
+    #mapMode.show { display: flex; }
+    #mapMode i { color: var(--cyan); }
+    #mapMode .cancel-mode { background: none; border: none; color: var(--rose); font-size: .9rem;
+      cursor: pointer; padding: 2px 6px; border-radius: 6px; margin-left: 4px;
+      transition: background var(--t) var(--ease); }
+    #mapMode .cancel-mode:hover { background: rgba(244,63,94,.15); }
+
+    /* ═══════════════════════════════════
+       TOAST
+    ═══════════════════════════════════ */
+    #toastStack { position: fixed; bottom: 20px; right: 20px; z-index: 9999;
+      display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    .toast { pointer-events: auto; display: flex; align-items: center; gap: 10px;
+      padding: 12px 16px; background: rgba(7,9,15,.95); border: 1px solid var(--border2);
+      border-left: 3px solid var(--cyan); border-radius: 10px;
+      font-size: .82rem; font-weight: 500; color: var(--text);
+      backdrop-filter: blur(20px); box-shadow: 0 8px 24px rgba(0,0,0,.5);
+      max-width: 320px; animation: tIn .3s var(--spring); }
+    .toast.success { border-left-color: var(--emerald); }
+    .toast.error   { border-left-color: var(--rose); }
+    .toast.warning { border-left-color: var(--amber); }
+    .toast.fade    { animation: tOut .3s var(--ease) forwards; }
+    @keyframes tIn  { from{transform:translateX(110%);opacity:0;} to{transform:none;opacity:1;} }
+    @keyframes tOut { to{transform:translateX(110%);opacity:0;} }
+    .toast i { font-size: .9rem; flex-shrink: 0; }
+    .toast.success i { color: var(--emerald); }
+    .toast.error   i { color: var(--rose); }
+    .toast.warning i { color: var(--amber); }
+
+    /* ═══════════════════════════════════
+       REASONING PANEL (floating notification)
+    ═══════════════════════════════════ */
+    #reasoningPanel {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      z-index: 8000; width: 540px; max-width: calc(100vw - 40px);
+      background: rgba(10,15,30,.96); border: 1px solid var(--border2);
+      border-radius: 16px; padding: 0; overflow: hidden;
+      box-shadow: 0 16px 60px rgba(0,0,0,.7), 0 0 40px rgba(0,229,255,.08);
+      backdrop-filter: blur(24px);
+      display: none; max-height: 420px; overflow-y: auto;
+      animation: reasonIn .4s var(--spring);
+    }
+    #reasoningPanel.show { display: block; }
+    @keyframes reasonIn { from{opacity:0;transform:translateX(-50%) translateY(30px) scale(.96);}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1);} }
+
+    .reason-header {
+      position: sticky; top: 0; z-index: 2;
+      background: linear-gradient(135deg, rgba(99,102,241,.2), rgba(0,229,255,.1));
+      border-bottom: 1px solid rgba(0,229,255,.15);
+      padding: 14px 18px; display: flex; align-items: center; gap: 10px;
+    }
+    .reason-header i { color: var(--cyan); font-size: 1.1rem; }
+    .reason-header-title { font-size: .92rem; font-weight: 800; color: var(--text); flex: 1; }
+    .reason-close { background: none; border: none; color: var(--text3); font-size: 1rem;
+      cursor: pointer; padding: 4px 8px; border-radius: 6px;
+      transition: all var(--t) var(--ease); }
+    .reason-close:hover { color: var(--rose); background: rgba(244,63,94,.1); }
+
+    .reason-body { padding: 14px 18px; }
+
+    .reason-chosen {
+      background: linear-gradient(135deg, rgba(16,185,129,.1), rgba(0,229,255,.06));
+      border: 1px solid rgba(16,185,129,.25); border-radius: 10px;
+      padding: 12px 14px; margin-bottom: 14px;
+    }
+    .reason-chosen-label { font-size: .68rem; font-weight: 700; color: var(--emerald);
+      text-transform: uppercase; letter-spacing: .6px; margin-bottom: 6px;
+      display: flex; align-items: center; gap: 5px; }
+    .reason-chosen-name { font-size: 1rem; font-weight: 800; color: var(--text); }
+    .reason-chosen-detail { font-size: .78rem; color: var(--text2); margin-top: 4px; line-height: 1.6; }
+
+    .reason-comparison { margin-bottom: 6px; }
+    .reason-comp-title { font-size: .72rem; font-weight: 700; color: var(--text2);
+      text-transform: uppercase; letter-spacing: .5px; margin-bottom: 8px;
+      display: flex; align-items: center; gap: 6px; }
+    .reason-comp-title i { color: var(--violet); font-size: .7rem; }
+
+    .reason-hosp {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 8px; margin-bottom: 4px;
+      background: rgba(255,255,255,.02); border: 1px solid var(--border);
+      font-size: .78rem; transition: background var(--t) var(--ease);
+    }
+    .reason-hosp:hover { background: rgba(255,255,255,.04); }
+    .reason-hosp.winner { border-color: rgba(16,185,129,.3); background: rgba(16,185,129,.05); }
+    .reason-hosp-rank { width: 22px; height: 22px; border-radius: 6px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: .7rem; font-weight: 800; }
+    .reason-hosp-rank.r1 { background: rgba(16,185,129,.15); color: var(--emerald); }
+    .reason-hosp-rank.r2 { background: rgba(56,189,248,.1);  color: var(--sky); }
+    .reason-hosp-rank.r3 { background: rgba(139,92,246,.1);  color: #a78bfa; }
+    .reason-hosp-rank.rn { background: rgba(255,255,255,.05); color: var(--text3); }
+    .reason-hosp-rank.rx { background: rgba(244,63,94,.1);   color: var(--rose); }
+    .reason-hosp-name { font-weight: 600; color: var(--text); flex: 1; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis; }
+    .reason-hosp-info { display: flex; gap: 8px; flex-shrink: 0; align-items: center; }
+    .reason-tag { font-size: .67rem; font-weight: 700; padding: 2px 6px; border-radius: 5px;
+      font-family: var(--mono); white-space: nowrap; }
+    .reason-tag.dist { background: rgba(0,229,255,.1); color: var(--cyan); border: 1px solid rgba(0,229,255,.15); }
+    .reason-tag.beds { background: rgba(16,185,129,.1); color: var(--emerald); border: 1px solid rgba(16,185,129,.15); }
+    .reason-tag.no   { background: rgba(244,63,94,.1);  color: var(--rose);    border: 1px solid rgba(244,63,94,.15); }
+    .reason-tag.score{ background: rgba(139,92,246,.1); color: #a78bfa;        border: 1px solid rgba(139,92,246,.15); }
+
+    .reason-why {
+      background: rgba(245,158,11,.06); border: 1px solid rgba(245,158,11,.2);
+      border-radius: 8px; padding: 10px 12px; margin-top: 10px;
+      font-size: .76rem; color: var(--text2); line-height: 1.7;
+    }
+    .reason-why strong { color: var(--amber); font-weight: 700; }
+    .reason-why em { color: var(--cyan); font-style: normal; font-weight: 600; }
+
+    /* ═══════════════════════════════════
+       CUSTOM MAP MARKERS
+    ═══════════════════════════════════ */
+    .marker-hosp {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: rgba(244,63,94,.9); border: 3px solid #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-size: .95rem; box-shadow: 0 4px 15px rgba(244,63,94,.6);
+      animation: markerPop .3s var(--spring);
+    }
+    @keyframes markerPop { from{transform:scale(0);} to{transform:scale(1);} }
+    .marker-hosp.full { background: rgba(100,116,139,.8); }
+    .marker-incident {
+      width: 38px; height: 38px; border-radius: 50%;
+      background: rgba(245,158,11,.95); border: 3px solid #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1rem; box-shadow: 0 4px 20px rgba(245,158,11,.7);
+      animation: pulsating 1.5s ease-in-out infinite;
+    }
+    @keyframes pulsating {
+      0%,100%{box-shadow: 0 4px 20px rgba(245,158,11,.7), 0 0 0 0 rgba(245,158,11,.4);}
+      50%{box-shadow: 0 4px 20px rgba(245,158,11,.7), 0 0 0 14px rgba(245,158,11,0);}
+    }
+    .marker-ambulance {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: rgba(0,229,255,.9); border: 3px solid #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1rem; box-shadow: 0 4px 15px rgba(0,229,255,.6);
+    }
+
+    /* Leaflet popup custom */
+    .leaflet-popup-content-wrapper {
+      background: rgba(10,15,30,.95) !important;
+      border: 1px solid var(--border2) !important;
+      border-radius: 14px !important; padding: 0 !important;
+      backdrop-filter: blur(20px) !important;
+      box-shadow: 0 10px 40px rgba(0,0,0,.6) !important;
+      color: var(--text) !important;
+    }
+    .leaflet-popup-content { margin: 0 !important; padding: 14px !important; min-width: 220px; }
+    .leaflet-popup-tip-container { display: none; }
+    .popup-title { font-size: .9rem; font-weight: 700; color: var(--text); margin-bottom: 8px; }
+    .popup-row { display: flex; justify-content: space-between; font-size: .77rem;
+      padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
+    .popup-row:last-of-type { border-bottom: none; }
+    .popup-key { color: var(--text2); }
+    .popup-val { font-weight: 600; color: var(--text); font-family: var(--mono); font-size: .74rem; }
+    .popup-btn { width: 100%; padding: 8px; border-radius: 8px; border: none; margin-top: 10px;
+      background: linear-gradient(135deg, var(--rose), #c9184a);
+      color: #fff; font-family: var(--font); font-size: .8rem; font-weight: 700;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+      transition: all var(--t) var(--ease); }
+    .popup-btn:hover { filter: brightness(1.1); }
+
+    /* Badge */
+    .sev-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: .68rem; font-weight: 700; padding: 2px 7px;
+      border-radius: 20px; text-transform: uppercase; letter-spacing: .3px;
+    }
+    .sev-badge.critical { background: rgba(244,63,94,.15);  color: var(--rose);    border: 1px solid rgba(244,63,94,.25); }
+    .sev-badge.serious  { background: rgba(245,158,11,.15); color: var(--amber);   border: 1px solid rgba(245,158,11,.25); }
+    .sev-badge.moderate { background: rgba(139,92,246,.15); color: #a78bfa;        border: 1px solid rgba(139,92,246,.25); }
+    .sev-badge.normal   { background: rgba(16,185,129,.15); color: var(--emerald); border: 1px solid rgba(16,185,129,.25); }
+
+    /* ─── Panel toggle btn ─── */
+    #panelToggle {
+      position: absolute; top: calc(var(--nav-h) + 14px); left: calc(var(--panel-w) + 10px);
+      z-index: 600; width: 32px; height: 32px; border-radius: 8px;
+      background: var(--surface); border: 1px solid var(--border2);
+      color: var(--text2); display: flex; align-items: center; justify-content: center;
+      cursor: pointer; backdrop-filter: blur(20px); font-size: .8rem;
+      transition: all var(--t) var(--ease);
+    }
+    #panelToggle:hover { color: var(--cyan); border-color: rgba(0,229,255,.3); }
+
+    /* Spinner */
+    .spin { display: inline-block; width: 14px; height: 14px;
+      border: 2px solid rgba(255,255,255,.2); border-top-color: currentColor;
+      border-radius: 50%; animation: sp .7s linear infinite; }
+    @keyframes sp { to{transform:rotate(360deg);} }
+
+    /* Empty state */
+    .empty-st { text-align: center; padding: 36px 16px; color: var(--text3); font-size: .82rem; }
+    .empty-st i { font-size: 2rem; display: block; margin-bottom: 10px; }
+
+    /* ═══════════════════════════════════
+       MOBILE HAMBURGER BUTTON
+    ═══════════════════════════════════ */
+    .hamburger {
+      display: none; background: none; border: none; color: var(--text);
+      font-size: 1.3rem; cursor: pointer; padding: 6px; flex-shrink: 0;
+    }
+
+    /* ═══════════════════════════════════
+       MOBILE BOTTOM NAV
+    ═══════════════════════════════════ */
+    .mobile-bottom-nav {
+      display: none; position: fixed; bottom: 0; left: 0; right: 0;
+      z-index: 1100; height: 60px;
+      background: var(--surface); border-top: 1px solid var(--border2);
+      backdrop-filter: blur(24px);
+    }
+    .mobile-bottom-nav .mb-inner {
+      display: flex; align-items: center; justify-content: space-around;
+      height: 100%; padding: 0 4px;
+    }
+    .mb-btn {
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      background: none; border: none; color: var(--text3);
+      font-family: var(--font); font-size: .6rem; font-weight: 600;
+      cursor: pointer; padding: 6px 10px; border-radius: 10px;
+      transition: all var(--t) var(--ease); min-width: 56px;
+    }
+    .mb-btn i { font-size: 1.1rem; }
+    .mb-btn.active { color: var(--cyan); }
+    .mb-btn:active { transform: scale(0.92); }
+
+    /* ═══════════════════════════════════
+       MOBILE RESPONSIVE
+    ═══════════════════════════════════ */
+    @media (max-width: 768px) {
+      :root {
+        --panel-w: 100vw;
+        --nav-h: 54px;
+      }
+
+      .hamburger { display: flex; align-items: center; justify-content: center; }
+
+      /* Top bar: only brand + hamburger */
+      #topBar {
+        padding: 0 12px; gap: 10px;
+        flex-wrap: nowrap;
+      }
+      .search-bar { display: none; }
+      .nav-btn { display: none; }
+      .status-pill { display: none; }
+      .user-chip .user-name { display: none; }
+      .user-chip { margin-left: auto; gap: 6px; }
+
+      /* Mobile nav menu (toggled by hamburger) */
+      .mobile-nav-menu {
+        display: none; position: fixed;
+        top: var(--nav-h); left: 0; right: 0;
+        z-index: 1050;
+        background: var(--surface); border-bottom: 1px solid var(--border2);
+        backdrop-filter: blur(24px);
+        padding: 12px; flex-direction: column; gap: 8px;
+        animation: menuSlide .25s var(--ease);
+        box-shadow: 0 8px 30px rgba(0,0,0,.5);
+      }
+      .mobile-nav-menu.show { display: flex; }
+      @keyframes menuSlide { from{opacity:0;transform:translateY(-10px);}to{opacity:1;transform:none;} }
+      .mobile-nav-menu .nav-btn {
+        display: flex; width: 100%; justify-content: flex-start;
+        padding: 12px 16px; font-size: .88rem;
+      }
+      .mobile-nav-menu .search-bar {
+        display: flex; width: 100%; max-width: 100%;
+      }
+      .mobile-nav-menu .status-pill { display: flex; align-self: flex-start; }
+
+      /* Bottom nav */
+      .mobile-bottom-nav { display: block; }
+
+      /* Left panel: full width bottom sheet */
+      #panel {
+        top: auto; bottom: 60px; left: 0; right: 0;
+        width: 100vw; height: 55vh;
+        border-right: none; border-top: 1px solid var(--border2);
+        border-radius: 20px 20px 0 0;
+        transform: translateY(100%);
+        transition: transform .35s var(--ease);
+      }
+      #panel.mobile-open { transform: translateY(0); }
+      #panel.collapsed { transform: translateY(100%); }
+
+      /* Panel drag handle */
+      #panel::before {
+        content: ''; display: block; width: 40px; height: 4px;
+        background: rgba(255,255,255,.2); border-radius: 2px;
+        margin: 10px auto 6px;
+      }
+
+      /* Hide desktop panel toggle */
+      #panelToggle { display: none; }
+
+      /* Right info panel: full width at top */
+      #infoPanel {
+        top: calc(var(--nav-h) + 8px); right: 8px; left: 8px;
+        width: auto;
+      }
+      .quick-stats { grid-template-columns: 1fr 1fr; }
+      .qs-card { padding: 10px; }
+      .qs-val { font-size: 1.2rem; }
+
+      /* Map fills screen above bottom nav */
+      #map { bottom: 60px; }
+
+      /* Map mode indicator */
+      #mapMode { bottom: 80px; }
+
+      /* Toast */
+      #toastStack { bottom: 80px; right: 12px; left: 12px; }
+      .toast { max-width: 100%; }
+
+      /* Reasoning panel */
+      #reasoningPanel {
+        width: calc(100vw - 24px); bottom: 80px;
+      }
+
+      /* Auth card */
+      .auth-card { padding: 28px 20px; }
+      .auth-icon { width: 56px; height: 56px; font-size: 1.6rem; }
+      .auth-brand h1 { font-size: 1.4rem; }
+
+      /* Panel tabs scrollable */
+      .panel-tabs { overflow-x: auto; flex-wrap: nowrap; }
+      .ptab { white-space: nowrap; min-width: 0; padding: 10px 8px; font-size: .7rem; }
+
+      /* Larger touch targets */
+      .sev-btn { padding: 12px 10px; font-size: .82rem; }
+      .dispatch-btn { padding: 15px; font-size: 1rem; }
+      .loc-input { padding: 13px 40px 13px 38px; font-size: .9rem; }
+      .patient-input { padding: 13px 12px; font-size: .92rem; }
+      .f-input { padding: 13px 13px 13px 40px; font-size: .92rem; }
+      .auth-btn { padding: 14px; font-size: .95rem; }
+    }
+
+    /* Small phones */
+    @media (max-width: 380px) {
+      .auth-card { padding: 20px 16px; }
+      .brand-name { font-size: .9rem; }
+      .mb-btn { min-width: 48px; font-size: .55rem; padding: 6px 6px; }
+      .mb-btn i { font-size: 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ─── TOAST ─── -->
+<div id="toastStack"></div>
+
+<!-- ═══════════════════════════════════
+     AUTH OVERLAY
+═══════════════════════════════════ -->
+<div id="authOverlay">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="auth-icon">🚑</div>
+      <h1>MedDispatch</h1>
+      <p>Real-time Emergency Response System · Bangalore</p>
+    </div>
+
+    <div class="auth-tabs">
+      <button class="auth-tab active" onclick="switchTab('login')">Sign In</button>
+      <button class="auth-tab" onclick="switchTab('register')">Register</button>
+    </div>
+
+    <!-- Login -->
+    <div class="auth-panel active" id="loginPanel">
+      <div class="f-group">
+        <label class="f-label">Email</label>
+        <div class="f-wrap">
+          <input id="lEmail" type="email" class="f-input" placeholder="admin@emergency.com">
+          <i class="fa-solid fa-envelope"></i>
+        </div>
+      </div>
+      <div class="f-group">
+        <label class="f-label">Password</label>
+        <div class="f-wrap">
+          <input id="lPass" type="password" class="f-input" placeholder="••••••••"
+                 onkeydown="if(event.key==='Enter')doLogin()">
+          <i class="fa-solid fa-lock"></i>
+        </div>
+      </div>
+      <button class="auth-btn" id="loginBtn" onclick="doLogin()">
+        <i class="fa-solid fa-arrow-right-to-bracket"></i> Sign In
+      </button>
+      <p class="auth-hint">
+        Demo: <code>admin@emergency.com</code> / <code>admin123</code><br>
+        Works fully offline. Backend optional.
+      </p>
+    </div>
+
+    <!-- Register -->
+    <div class="auth-panel" id="regPanel">
+      <div class="f-group">
+        <label class="f-label">Full Name</label>
+        <div class="f-wrap">
+          <input id="rName" type="text" class="f-input" placeholder="Dr. Jane Smith">
+          <i class="fa-solid fa-user"></i>
+        </div>
+      </div>
+      <div class="f-group">
+        <label class="f-label">Email</label>
+        <div class="f-wrap">
+          <input id="rEmail" type="email" class="f-input" placeholder="doctor@hospital.com">
+          <i class="fa-solid fa-envelope"></i>
+        </div>
+      </div>
+      <div class="f-group">
+        <label class="f-label">Password</label>
+        <div class="f-wrap">
+          <input id="rPass" type="password" class="f-input" placeholder="Create strong password"
+                 onkeydown="if(event.key==='Enter')doRegister()">
+          <i class="fa-solid fa-lock"></i>
+        </div>
+      </div>
+      <button class="auth-btn" id="regBtn" onclick="doRegister()">
+        <i class="fa-solid fa-user-plus"></i> Create Account
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════
+     MAIN APP
+═══════════════════════════════════ -->
+<div id="app">
+  <!-- MAP (full screen) -->
+  <div id="map"></div>
+
+  <!-- NAVBAR -->
+  <nav id="topBar">
+    <div class="brand">
+      <div class="brand-icon">🚑</div>
+      <span class="brand-name">MedDispatch</span>
+    </div>
+
+    <div class="search-bar">
+      <i class="fa-solid fa-search"></i>
+      <input id="searchInput" type="text" placeholder="Search hospitals, locations in Bangalore…">
+    </div>
+
+    <button class="nav-btn active" onclick="setPickMode('incident')" id="btnPickIncident">
+      <i class="fa-solid fa-location-crosshairs"></i> Set Incident
+    </button>
+    <button class="nav-btn" onclick="seedData()" id="btnSeed">
+      <i class="fa-solid fa-database"></i> Seed Data
+    </button>
+    <button class="nav-btn" onclick="clearRoutes()">
+      <i class="fa-solid fa-broom"></i> Clear
+    </button>
+    <button class="nav-btn" onclick="toggleMapLayers()" id="btnLayers" title="Switch map style">
+      <i class="fa-solid fa-layer-group"></i> Layers
+    </button>
+
+    <div class="status-pill demo" id="statusPill">
+      <div class="dot"></div>
+      <span id="statusTxt">Demo Mode</span>
+    </div>
+
+    <div class="user-chip">
+      <div class="avatar" id="uAvatar">A</div>
+      <span class="user-name" id="uName">Admin</span>
+      <button class="logout-btn" onclick="doLogout()" title="Logout">
+        <i class="fa-solid fa-power-off"></i>
+      </button>
+    </div>
+    <button class="hamburger" id="hamburgerBtn" onclick="toggleMobileMenu()">
+      <i class="fa-solid fa-bars" id="hamburgerIcon"></i>
+    </button>
+  </nav>
+
+  <!-- MOBILE NAV MENU (hidden on desktop) -->
+  <div class="mobile-nav-menu" id="mobileNavMenu">
+    <div class="search-bar">
+      <i class="fa-solid fa-search"></i>
+      <input type="text" placeholder="Search hospitals, locations…" oninput="document.getElementById('searchInput').value=this.value; document.getElementById('searchInput').dispatchEvent(new Event('input'))">
+    </div>
+    <button class="nav-btn active" onclick="setPickMode('incident'); closeMobileMenu()">
+      <i class="fa-solid fa-location-crosshairs"></i> Set Incident
+    </button>
+    <button class="nav-btn" onclick="seedData(); closeMobileMenu()">
+      <i class="fa-solid fa-database"></i> Seed Data
+    </button>
+    <button class="nav-btn" onclick="clearRoutes(); closeMobileMenu()">
+      <i class="fa-solid fa-broom"></i> Clear Routes
+    </button>
+    <button class="nav-btn" onclick="toggleMapLayers(); closeMobileMenu()">
+      <i class="fa-solid fa-layer-group"></i> Map Layers
+    </button>
+    <div class="status-pill demo" id="mobileStatusPill">
+      <div class="dot"></div>
+      <span>Demo Mode</span>
+    </div>
+  </div>
+
+  <!-- PANEL TOGGLE -->
+  <button id="panelToggle" onclick="togglePanel()" title="Toggle panel">
+    <i class="fa-solid fa-chevron-left" id="panelToggleIcon"></i>
+  </button>
+
+  <!-- LEFT PANEL -->
+  <div id="panel">
+    <div class="panel-tabs">
+      <button class="ptab active" onclick="showTab('dispatch')" id="ptab-dispatch">
+        <i class="fa-solid fa-bolt"></i> Dispatch
+      </button>
+      <button class="ptab" onclick="showTab('hospitals')" id="ptab-hospitals">
+        <i class="fa-solid fa-hospital"></i> Hospitals
+      </button>
+      <button class="ptab" onclick="showTab('history')" id="ptab-history">
+        <i class="fa-solid fa-clock-rotate-left"></i> History
+      </button>
+      <button class="ptab" onclick="showTab('stats')" id="ptab-stats">
+        <i class="fa-solid fa-chart-pie"></i> Stats
+      </button>
+    </div>
+
+    <div class="panel-body">
+
+      <!-- DISPATCH TAB -->
+      <div class="panel-section active" id="tab-dispatch">
+        <div class="section-title"><i class="fa-solid fa-circle-exclamation"></i> Emergency Dispatch</div>
+
+        <!-- Incident location input -->
+        <div class="loc-input-wrap from">
+          <i class="fa-solid fa-location-dot"></i>
+          <input id="incidentInput" class="loc-input" type="text"
+                 placeholder="📍 Click map or tap to set incident location" readonly>
+          <button class="loc-input-action" onclick="setPickMode('incident')" title="Pick on map">
+            <i class="fa-solid fa-map-pin"></i>
+          </button>
+        </div>
+
+        <div class="loc-connector"></div>
+
+        <!-- Patient name -->
+        <input id="patientName" class="patient-input" type="text" placeholder="Patient Name">
+
+        <!-- Severity -->
+        <div class="sev-label">Severity Level</div>
+        <div class="sev-grid">
+          <button class="sev-btn sel-CRITICAL" data-sev="CRITICAL" onclick="selSev(this)">🔴 CRITICAL</button>
+          <button class="sev-btn" data-sev="SERIOUS"  onclick="selSev(this)">🟠 SERIOUS</button>
+          <button class="sev-btn" data-sev="MODERATE" onclick="selSev(this)">🟡 MODERATE</button>
+          <button class="sev-btn" data-sev="NORMAL"   onclick="selSev(this)">🟢 NORMAL</button>
+        </div>
+
+        <button class="dispatch-btn" id="dispatchBtn" onclick="runDispatch()">
+          <i class="fa-solid fa-truck-medical"></i> Dispatch Emergency
+        </button>
+
+        <!-- Result -->
+        <div class="result-card" id="resultCard">
+          <div class="result-head"><i class="fa-solid fa-circle-check"></i> Ambulance Dispatched!</div>
+          <div id="resultRows"></div>
+          <div class="eta-banner" id="etaBanner">
+            <div>
+              <div class="eta-num" id="etaMin">—</div>
+              <div class="eta-label">Estimated<br>Arrival (mins)</div>
+            </div>
+            <div style="border-left:1px solid rgba(255,255,255,.1); padding-left:12px;">
+              <div class="eta-dist" id="etaDist">— km</div>
+              <div class="eta-label">Total road<br>distance</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- HOSPITALS TAB -->
+      <div class="panel-section" id="tab-hospitals">
+        <div class="section-title" style="margin-bottom:10px;">
+          <i class="fa-solid fa-hospital" style="color:var(--rose);"></i>
+          Hospital Network
+        </div>
+        <div style="font-size:.75rem; color:var(--text2); margin-bottom:14px;">
+          Click a hospital to navigate • Green = available • Red = full
+        </div>
+        <div class="hosp-list" id="hospList">
+          <div class="empty-st"><i class="fa-solid fa-database"></i>Click "Seed Data" to load hospitals</div>
+        </div>
+      </div>
+
+      <!-- HISTORY TAB -->
+      <div class="panel-section" id="tab-history">
+        <div class="section-title" style="margin-bottom:12px;">
+          <i class="fa-solid fa-clock-rotate-left" style="color:var(--violet);"></i>
+          Dispatch History
+        </div>
+        <div id="histList">
+          <div class="empty-st"><i class="fa-solid fa-inbox"></i>No dispatches yet</div>
+        </div>
+      </div>
+
+      <!-- STATS TAB -->
+      <div class="panel-section" id="tab-stats">
+        <div class="section-title" style="margin-bottom:12px;">
+          <i class="fa-solid fa-chart-pie" style="color:var(--violet);"></i>
+          Live Statistics
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px;">
+          <div class="stat-mini">
+            <div class="stat-mini-val" id="s-hospitals" style="color:var(--rose);">0</div>
+            <div class="stat-mini-label">Hospitals</div>
+            <div class="stat-mini-accent" style="background: var(--rose);"></div>
+          </div>
+          <div class="stat-mini">
+            <div class="stat-mini-val" id="s-dispatches" style="color:var(--cyan);">0</div>
+            <div class="stat-mini-label">Dispatches</div>
+            <div class="stat-mini-accent" style="background: var(--cyan);"></div>
+          </div>
+          <div class="stat-mini">
+            <div class="stat-mini-val" id="s-icu" style="color:var(--amber);">0</div>
+            <div class="stat-mini-label">ICU Available</div>
+            <div class="stat-mini-accent" style="background: var(--amber);"></div>
+          </div>
+          <div class="stat-mini">
+            <div class="stat-mini-val" id="s-general" style="color:var(--emerald);">0</div>
+            <div class="stat-mini-label">General Beds</div>
+            <div class="stat-mini-accent" style="background: var(--emerald);"></div>
+          </div>
+        </div>
+
+        <div style="background:rgba(0,0,0,.25); border:1px solid var(--border); border-radius:10px; padding:14px; margin-top:4px;">
+          <div style="font-size:.8rem; font-weight:700; color:var(--cyan); margin-bottom:12px;">
+            Algorithm Info
+          </div>
+          <div class="result-row">
+            <span class="rkey">Routing Engine</span>
+            <span class="rval">OSRM (Real Roads)</span>
+          </div>
+          <div class="result-row">
+            <span class="rkey">Hospital Selection</span>
+            <span class="rval">Greedy O(H)</span>
+          </div>
+          <div class="result-row">
+            <span class="rkey">Queue Type</span>
+            <span class="rval">Max-Heap O(log N)</span>
+          </div>
+          <div class="result-row">
+            <span class="rkey">Map Provider</span>
+            <span class="rval">OpenStreetMap</span>
+          </div>
+          <div class="result-row">
+            <span class="rkey">Avg ETA</span>
+            <span class="rval" id="s-avgeta">—</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- RIGHT INFO PANEL -->
+  <div id="infoPanel">
+    <!-- Quick stats -->
+    <div class="quick-stats">
+      <div class="qs-card">
+        <div class="qs-val" id="qi-icu" style="color:var(--rose);">—</div>
+        <div class="qs-label">ICU Beds</div>
+      </div>
+      <div class="qs-card">
+        <div class="qs-val" id="qi-gen" style="color:var(--emerald);">—</div>
+        <div class="qs-label">Gen Beds</div>
+      </div>
+    </div>
+
+    <!-- Ambulance tracker (shown after dispatch) -->
+    <div class="info-card" id="ambTracker" style="display:none;">
+      <div class="info-card-title"><i class="fa-solid fa-truck-medical"></i> Live Ambulance</div>
+      <div class="amb-track">
+        <div class="amb-row">
+          <span class="amb-key">Status</span>
+          <span class="amb-val" id="at-status">En Route</span>
+        </div>
+        <div class="amb-row">
+          <span class="amb-key">ETA</span>
+          <span class="amb-val" id="at-eta">Calculating…</span>
+        </div>
+        <div class="amb-row">
+          <span class="amb-key">Distance Left</span>
+          <span class="amb-val" id="at-dist">—</span>
+        </div>
+        <div class="amb-progress">
+          <div class="amb-progress-fill" id="at-bar" style="width:0%"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAP CLICK MODE INDICATOR -->
+  <div id="mapMode">
+    <i class="fa-solid fa-location-crosshairs"></i>
+    <span id="mapModeText">Click map to set incident location</span>
+    <button class="cancel-mode" onclick="cancelPickMode()"><i class="fa-solid fa-xmark"></i></button>
+  </div>
+
+  <!-- REASONING PANEL -->
+  <div id="reasoningPanel">
+    <div class="reason-header">
+      <i class="fa-solid fa-brain"></i>
+      <span class="reason-header-title">🧠 Why This Hospital?</span>
+      <button class="reason-close" onclick="document.getElementById('reasoningPanel').classList.remove('show')">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+    <div class="reason-body" id="reasonBody"></div>
+  </div>
+
+</div><!-- /#app -->
+
+<!-- MOBILE BOTTOM NAV -->
+<div class="mobile-bottom-nav" id="mobileBottomNav">
+  <div class="mb-inner">
+    <button class="mb-btn active" onclick="mobileShowMap()" id="mb-map">
+      <i class="fa-solid fa-map"></i> Map
+    </button>
+    <button class="mb-btn" onclick="mobileShowPanel('dispatch')" id="mb-dispatch">
+      <i class="fa-solid fa-bolt"></i> Dispatch
+    </button>
+    <button class="mb-btn" onclick="mobileShowPanel('hospitals')" id="mb-hospitals">
+      <i class="fa-solid fa-hospital"></i> Hospitals
+    </button>
+    <button class="mb-btn" onclick="mobileShowPanel('history')" id="mb-history">
+      <i class="fa-solid fa-clock-rotate-left"></i> History
+    </button>
+    <button class="mb-btn" onclick="mobileShowPanel('stats')" id="mb-stats">
+      <i class="fa-solid fa-chart-pie"></i> Stats
+    </button>
+  </div>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<!-- Leaflet Routing Machine -->
+<script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
+
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════════
+//  CONSTANTS & DATA
+// ═══════════════════════════════════════════════════════
+const API   = `${window.location.origin}/api`;
+const OSRM  = 'https://router.project-osrm.org/route/v1/driving';
+
+// Severity → queue weight
+const SEV_W = { CRITICAL:4, SERIOUS:3, MODERATE:2, NORMAL:1 };
+const SEV_ICON = { CRITICAL:'🔴', SERIOUS:'🟠', MODERATE:'🟡', NORMAL:'🟢' };
+
+// Real Bangalore hospitals with GPS coordinates
+const DEFAULT_HOSPITALS = [
+  { id:'H1', name:'Manipal Hospital',       address:'HAL Airport Road, Indiranagar',   lat:12.9634, lng:77.6484, phone:'080-25023344',   icu_beds:20, general_beds:80,  icu_avail:14, general_avail:62 },
+  { id:'H2', name:'Victoria Hospital',      address:'K R Road, City Market',           lat:12.9620, lng:77.5740, phone:'080-26701150',   icu_beds:40, general_beds:200, icu_avail:28, general_avail:155 },
+  { id:'H3', name:'Fortis Hospital',        address:'Cunningham Road, Vasanth Nagar',  lat:12.9925, lng:77.5999, phone:'080-66214444',   icu_beds:15, general_beds:60,  icu_avail:8,  general_avail:41 },
+  { id:'H4', name:'Apollo Hospital',        address:'Jayanagar 9th Block',             lat:12.9279, lng:77.5937, phone:'080-26304050',   icu_beds:25, general_beds:100, icu_avail:17, general_avail:78 },
+  { id:'H5', name:'Sakra World Hospital',   address:'Marathahalli, ORR',               lat:12.9560, lng:77.7010, phone:'080-49690066',   icu_beds:18, general_beds:70,  icu_avail:11, general_avail:53 },
+  { id:'H6', name:'Narayana Health City',   address:'Bommasandra, Electronic City',    lat:12.8327, lng:77.6713, phone:'1800-309-0309',  icu_beds:30, general_beds:120, icu_avail:22, general_avail:98 },
+  { id:'H7', name:'MS Ramaiah Hospital',    address:'New BEL Road, Mathikere',         lat:13.0218, lng:77.5561, phone:'080-23605555',   icu_beds:22, general_beds:90,  icu_avail:16, general_avail:71 },
+  { id:'H8', name:'St. John\'s Medical',    address:'John Nagar, Koramangala',         lat:12.9338, lng:77.6094, phone:'080-22065655',   icu_beds:35, general_beds:150, icu_avail:24, general_avail:118 },
+];
+
+// Common Bangalore incident locations for quick dispatch
+const INCIDENT_PRESETS = [
+  { name:'MG Road',          lat:12.9757, lng:77.6009 },
+  { name:'Silk Board',       lat:12.9171, lng:77.6235 },
+  { name:'Majestic',         lat:12.9769, lng:77.5713 },
+  { name:'Whitefield',       lat:12.9698, lng:77.7499 },
+  { name:'Hebbal',           lat:13.0359, lng:77.5970 },
+  { name:'Electronic City',  lat:12.8399, lng:77.6770 },
+  { name:'Koramangala',      lat:12.9347, lng:77.6205 },
+  { name:'Indiranagar',      lat:12.9784, lng:77.6408 },
+];
+
+// ═══════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════
+const ST = {
+  user: null, token: null, apiOnline: false,
+  hospitals: [],
+  dispatches: [],
+  pqHeap: [],           // max-heap
+  currentSev: 'CRITICAL',
+  incidentLatLng: null,
+  pickMode: null,       // 'incident' | null
+  routeControl: null,
+  ambMarker: null,
+  incMarker: null,
+  hospMarkers: [],
+  routeCoords: [],
+  routeProgress: 0,
+  animTimer: null,
+  totalEtaSec: 0,
+};
+
+// ═══════════════════════════════════════════════════════
+//  PRIORITY QUEUE (MAX-HEAP)
+// ═══════════════════════════════════════════════════════
+const PQ = {
+  push(item) {
+    ST.pqHeap.push(item);
+    let i = ST.pqHeap.length - 1;
+    while (i > 0) {
+      const p = (i-1) >> 1;
+      if (ST.pqHeap[p].weight >= ST.pqHeap[i].weight) break;
+      [ST.pqHeap[p], ST.pqHeap[i]] = [ST.pqHeap[i], ST.pqHeap[p]];
+      i = p;
+    }
+  },
+  peek() { return ST.pqHeap[0] || null; },
+  size() { return ST.pqHeap.length; },
+};
+
+// ═══════════════════════════════════════════════════════
+//  TOAST
+// ═══════════════════════════════════════════════════════
+function toast(msg, type='', dur=4500) {
+  const c = document.getElementById('toastStack');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  const icons = { success:'fa-circle-check', error:'fa-triangle-exclamation', warning:'fa-triangle-exclamation', '':'fa-circle-info' };
+  el.innerHTML = `<i class="fa-solid ${icons[type]||icons['']}"></i><span>${msg}</span>`;
+  c.appendChild(el);
+  setTimeout(()=>{ el.classList.add('fade'); setTimeout(()=>el.remove(), 350); }, dur);
+}
+
+// ═══════════════════════════════════════════════════════
+//  AUTH
+// ═══════════════════════════════════════════════════════
+function switchTab(t) {
+  document.querySelectorAll('.auth-tab').forEach((b,i)=>b.classList.toggle('active', (i===0&&t==='login')||(i===1&&t==='register')));
+  document.getElementById('loginPanel').classList.toggle('active', t==='login');
+  document.getElementById('regPanel').classList.toggle('active', t==='register');
+}
+
+async function doLogin() {
+  const email = document.getElementById('lEmail').value.trim();
+  const pass  = document.getElementById('lPass').value;
+  if (!email||!pass) return toast('Fill all fields','error');
+  const btn = document.getElementById('loginBtn');
+  btn.innerHTML = '<span class="spin"></span> Signing in…'; btn.disabled=true;
+
+  // Try real API
+  try {
+    const r = await fetch(`${API}/auth/login`, { method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({email,password:pass}) });
+    if (r.ok) {
+      const d = await r.json();
+      ST.token=d.access_token; ST.user={name:d.name,email,role:d.role}; ST.apiOnline=true;
+      ls('token',ST.token); ls('user',JSON.stringify(ST.user));
+      startApp(); btn.innerHTML='<i class="fa-solid fa-arrow-right-to-bracket"></i> Sign In'; btn.disabled=false;
+      return;
+    }
+  } catch(_){}
+
+  // localStorage fallback
+  const users = JSON.parse(localStorage.getItem('users')||'[{"name":"Admin","email":"admin@emergency.com","password":"admin123"}]');
+  const u = users.find(u=>u.email.toLowerCase()===email.toLowerCase()&&u.password===pass);
+  if (u) { ST.user={name:u.name,email,role:'admin'}; ls('user',JSON.stringify(ST.user)); startApp(); }
+  else toast('Invalid credentials','error');
+  btn.innerHTML='<i class="fa-solid fa-arrow-right-to-bracket"></i> Sign In'; btn.disabled=false;
+}
+
+async function doRegister() {
+  const name=document.getElementById('rName').value.trim(),
+        email=document.getElementById('rEmail').value.trim(),
+        pass=document.getElementById('rPass').value;
+  if (!name||!email||!pass) return toast('Fill all fields','error');
+  const btn=document.getElementById('regBtn');
+  btn.innerHTML='<span class="spin"></span> Creating…'; btn.disabled=true;
+
+  try {
+    const r=await fetch(`${API}/auth/register`,{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({name,email,password:pass})});
+    if(r.ok){const d=await r.json(); ST.token=d.access_token; ST.user={name:d.name,email,role:d.role};
+      ST.apiOnline=true; ls('token',ST.token); ls('user',JSON.stringify(ST.user));
+      toast('Account created!','success'); startApp();
+      btn.innerHTML='<i class="fa-solid fa-user-plus"></i> Create Account'; btn.disabled=false; return;}
+  } catch(_){}
+
+  let users=JSON.parse(localStorage.getItem('users')||'[]');
+  if(users.some(u=>u.email.toLowerCase()===email.toLowerCase()))
+    return toast('Email exists','error');
+  users.push({name,email,password:pass}); localStorage.setItem('users',JSON.stringify(users));
+  ST.user={name,email,role:'admin'}; ls('user',JSON.stringify(ST.user));
+  toast('Registered! Welcome.','success'); startApp();
+  btn.innerHTML='<i class="fa-solid fa-user-plus"></i> Create Account'; btn.disabled=false;
+}
+
+function doLogout() {
+  localStorage.removeItem('token'); localStorage.removeItem('user');
+  ST.user=null; ST.token=null;
+  document.getElementById('app').classList.remove('show');
+  document.getElementById('authOverlay').classList.remove('hide');
+  toast('Logged out','warning');
+}
+
+function ls(k,v) { localStorage.setItem(k,v); }
+
+// ═══════════════════════════════════════════════════════
+//  MAP INIT — Multiple tile layers (Google Maps-like clarity)
+// ═══════════════════════════════════════════════════════
+let MAP;
+let layerControl;
+
+function initMap() {
+  MAP = L.map('map', {
+    center: [12.9716, 77.5946], // Bangalore center
+    zoom: 13,
+    zoomControl: false,
+  });
+
+  // ── Tile Layers (bright & clear by default) ──
+  const standard = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxZoom: 19
+  });
+
+  const humanitarian = L.tileLayer('https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Humanitarian',
+    maxZoom: 19
+  });
+
+  const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+    attribution: '© <a href="https://opentopomap.org">OpenTopoMap</a> · <a href="https://www.openstreetmap.org/copyright">OSM</a>',
+    maxZoom: 17
+  });
+
+  const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    attribution: '© Esri, Maxar, Earthstar, USDA, USGS, AeroGRID',
+    maxZoom: 19
+  });
+
+  const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+    subdomains: 'abcd', maxZoom: 19
+  });
+
+  // Default: Standard (bright, clear place names)
+  standard.addTo(MAP);
+
+  // Layer control
+  const baseLayers = {
+    '🗺️ Standard (Clear)': standard,
+    '🌍 Humanitarian':     humanitarian,
+    '🏔️ Terrain / Topo':   topo,
+    '🛰️ Satellite':        satellite,
+    '🌙 Dark Mode':        dark,
+  };
+
+  layerControl = L.control.layers(baseLayers, null, {
+    position: 'topright',
+    collapsed: true
+  }).addTo(MAP);
+
+  // Zoom control bottom-right
+  L.control.zoom({ position: 'bottomright' }).addTo(MAP);
+
+  // Map click handler
+  MAP.on('click', onMapClick);
+}
+
+// Toggle layer control open/close via navbar button
+function toggleMapLayers() {
+  const container = layerControl?.getContainer();
+  if (!container) return;
+  // Simulate hover to expand
+  const expanded = container.classList.contains('leaflet-control-layers-expanded');
+  if (expanded) {
+    container.classList.remove('leaflet-control-layers-expanded');
+  } else {
+    container.classList.add('leaflet-control-layers-expanded');
+  }
+}
+
+function onMapClick(e) {
+  if (!ST.pickMode) return;
+  if (ST.pickMode === 'incident') {
+    setIncidentMarker(e.latlng);
+    cancelPickMode();
+    // Reverse geocode
+    reverseGeocode(e.latlng.lat, e.latlng.lng).then(name => {
+      document.getElementById('incidentInput').value = name;
+    });
+  }
+}
+
+async function reverseGeocode(lat, lng) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json`);
+    const d = await r.json();
+    return d.display_name?.split(',').slice(0,3).join(', ') || `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  } catch(_) {
+    return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  }
+}
+
+function setIncidentMarker(latlng) {
+  ST.incidentLatLng = latlng;
+  if (ST.incMarker) MAP.removeLayer(ST.incMarker);
+
+  const icon = L.divIcon({
+    html: `<div class="marker-incident">🚨</div>`,
+    className: '', iconSize: [38,38], iconAnchor: [19,19]
+  });
+  ST.incMarker = L.marker(latlng, { icon }).addTo(MAP);
+  ST.incMarker.bindPopup(`
+    <div class="popup-title">🚨 Incident Location</div>
+    <div class="popup-row"><span class="popup-key">Lat</span><span class="popup-val">${latlng.lat.toFixed(5)}</span></div>
+    <div class="popup-row"><span class="popup-key">Lng</span><span class="popup-val">${latlng.lng.toFixed(5)}</span></div>
+    <div class="popup-row"><span class="popup-key">Status</span><span class="popup-val" style="color:var(--amber)">Active</span></div>
+  `);
+  MAP.panTo(latlng);
+
+  // Fetch real OSRM road distances for all hospitals
+  if (ST.hospitals.length) {
+    fetchRoadDistances(latlng.lat, latlng.lng);
+  }
+}
+
+// Store road distances: { hospitalId: { distance_km, duration_min } }
+const roadDistCache = {};
+
+async function fetchRoadDistances(fromLat, fromLng) {
+  toast('Calculating road distances…', '', 2000);
+
+  // Fetch all in parallel
+  const promises = ST.hospitals.map(async h => {
+    try {
+      const url = `${OSRM}/${fromLng},${fromLat};${h.lng},${h.lat}?overview=false`;
+      const r = await fetch(url);
+      const d = await r.json();
+      if (d.code === 'Ok' && d.routes?.length) {
+        roadDistCache[h.id] = {
+          distance_km: +(d.routes[0].distance / 1000).toFixed(1),
+          duration_min: Math.ceil(d.routes[0].duration / 60),
+        };
+      }
+    } catch(_) {
+      // Fallback to haversine
+      const hav = haversine(fromLat, fromLng, h.lat, h.lng);
+      roadDistCache[h.id] = { distance_km: +hav.toFixed(1), duration_min: Math.ceil(hav * 3) };
+    }
+  });
+
+  await Promise.all(promises);
+  renderHospMarkers();
+  renderHospList();
+  toast('Road distances updated ✓', 'success', 2000);
+}
+
+// ═══════════════════════════════════════════════════════
+//  PICK MODE
+// ═══════════════════════════════════════════════════════
+function setPickMode(mode) {
+  ST.pickMode = mode;
+  MAP.getContainer().style.cursor = 'crosshair';
+  const el = document.getElementById('mapMode');
+  document.getElementById('mapModeText').textContent =
+    mode === 'incident' ? 'Click map to set incident location' : 'Click map to place point';
+  el.classList.add('show');
+  document.getElementById('btnPickIncident').classList.add('active');
+  toast('Click anywhere on the map to set location','');
+}
+
+function cancelPickMode() {
+  ST.pickMode = null;
+  MAP.getContainer().style.cursor = '';
+  document.getElementById('mapMode').classList.remove('show');
+  document.getElementById('btnPickIncident').classList.remove('active');
+}
+
+// ═══════════════════════════════════════════════════════
+//  HOSPITAL MARKERS
+// ═══════════════════════════════════════════════════════
+function renderHospMarkers() {
+  ST.hospMarkers.forEach(m => MAP.removeLayer(m));
+  ST.hospMarkers = [];
+
+  ST.hospitals.forEach(h => {
+    const hasAvail = h.icu_avail > 0 || h.general_avail > 0;
+    const icon = L.divIcon({
+      html: `<div class="marker-hosp ${hasAvail?'':'full'}">🏥</div>`,
+      className: '', iconSize: [36,36], iconAnchor: [18,18]
+    });
+    const m = L.marker([h.lat, h.lng], { icon }).addTo(MAP);
+
+    // Road distance from incident (OSRM)
+    let distRow = '';
+    const rd = roadDistCache[h.id];
+    if (rd) {
+      distRow = `<div class="popup-row" style="background:rgba(0,229,255,.06); margin:4px -14px; padding:6px 14px; border-bottom:1px solid rgba(0,229,255,.15);">
+        <span class="popup-key" style="display:flex;align-items:center;gap:5px;"><i class="fa-solid fa-road" style="color:var(--cyan);font-size:.7rem;"></i> Road Distance</span>
+        <span class="popup-val" style="color:var(--cyan); font-size:.85rem;">${rd.distance_km} km</span>
+      </div>
+      <div class="popup-row" style="background:rgba(0,229,255,.03); margin:0 -14px; padding:4px 14px; border-bottom:1px solid rgba(0,229,255,.1);">
+        <span class="popup-key" style="display:flex;align-items:center;gap:5px;"><i class="fa-solid fa-clock" style="color:var(--sky);font-size:.7rem;"></i> Est. Travel Time</span>
+        <span class="popup-val" style="color:var(--sky); font-size:.85rem;">~${rd.duration_min} min</span>
+      </div>`;
+    }
+
+    m.bindPopup(`
+      <div class="popup-title">🏥 ${h.name}</div>
+      ${distRow}
+      <div class="popup-row"><span class="popup-key">Address</span><span class="popup-val">${h.address}</span></div>
+      <div class="popup-row"><span class="popup-key">Phone</span><span class="popup-val">${h.phone||'N/A'}</span></div>
+      <div class="popup-row">
+        <span class="popup-key">ICU Beds</span>
+        <span class="popup-val" style="color:${h.icu_avail>0?'var(--emerald)':'var(--rose)'}">
+          ${h.icu_avail}/${h.icu_beds}
+        </span>
+      </div>
+      <div class="popup-row">
+        <span class="popup-key">General Beds</span>
+        <span class="popup-val" style="color:${h.general_avail>0?'var(--emerald)':'var(--rose)'}">
+          ${h.general_avail}/${h.general_beds}
+        </span>
+      </div>
+      <button class="popup-btn" onclick="navigateTo(${h.lat},${h.lng},'${h.id}')">
+        <i class="fa-solid fa-route"></i> Get Route
+      </button>
+    `);
+    ST.hospMarkers.push(m);
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+//  SEED & LOAD HOSPITALS
+// ═══════════════════════════════════════════════════════
+async function seedData() {
+  const btn = document.getElementById('btnSeed');
+  btn.innerHTML = '<span class="spin"></span> Loading…'; btn.disabled=true;
+
+  // Try API
+  if (ST.token) {
+    try {
+      const r = await fetch(`${API}/hospitals/seed-demo`, {
+        headers:{ Authorization:`Bearer ${ST.token}` }
+      });
+      if (r.ok) {
+        await loadHospitalsFromAPI();
+        toast('Hospitals loaded from server! 🏥','success');
+        btn.innerHTML='<i class="fa-solid fa-database"></i> Seed Data'; btn.disabled=false;
+        return;
+      }
+    } catch(_){}
+  }
+
+  // Local fallback
+  ST.hospitals = JSON.parse(JSON.stringify(DEFAULT_HOSPITALS));
+  localStorage.setItem('hospitals', JSON.stringify(ST.hospitals));
+  afterHospitalsLoaded();
+  toast('8 Bangalore hospitals seeded! 🏥','success');
+  btn.innerHTML='<i class="fa-solid fa-database"></i> Seed Data'; btn.disabled=false;
+}
+
+async function loadHospitalsFromAPI() {
+  const r = await fetch(`${API}/hospitals/`, {
+    headers:{ Authorization:`Bearer ${ST.token}` }
+  });
+  const data = await r.json();
+  ST.hospitals = data.map(h => ({
+    id: String(h.id), name: h.name, address: h.address||'',
+    lat: h.lat, lng: h.lng, phone: h.phone||'',
+    icu_beds: h.icu_beds, general_beds: h.general_beds,
+    icu_avail: h.icu_available, general_avail: h.general_available,
+  }));
+  afterHospitalsLoaded();
+}
+
+function afterHospitalsLoaded() {
+  renderHospMarkers();
+  renderHospList();
+  updateStats();
+  // Fit map to hospitals
+  if (ST.hospitals.length) {
+    const bounds = L.latLngBounds(ST.hospitals.map(h => [h.lat, h.lng]));
+    MAP.fitBounds(bounds, { padding: [60, 60] });
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+//  OSRM REAL ROAD ROUTING
+// ═══════════════════════════════════════════════════════
+async function getOSRMRoute(fromLat, fromLng, toLat, toLng) {
+  const url = `${OSRM}/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&steps=false`;
+  const r = await fetch(url);
+  const d = await r.json();
+  if (d.code !== 'Ok' || !d.routes?.length) throw new Error('No route found');
+  const route = d.routes[0];
+  return {
+    distance_km: +(route.distance / 1000).toFixed(2),
+    duration_min: Math.ceil(route.duration / 60),
+    duration_sec: Math.round(route.duration),
+    coords: route.geometry.coordinates.map(c => [c[1], c[0]]), // [lat,lng]
+  };
+}
+
+// ═══════════════════════════════════════════════════════
+//  GREEDY HOSPITAL SELECTION (using real GPS + haversine)
+// ═══════════════════════════════════════════════════════
+function haversine(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = (lat2-lat1) * Math.PI/180;
+  const dLng = (lng2-lng1) * Math.PI/180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function greedySelect(lat, lng, sev) {
+  let best = null, bestScore = -Infinity;
+  // Build full analysis for all hospitals
+  ST._lastAnalysis = [];
+  for (const h of ST.hospitals) {
+    // Use road distance if available, else haversine
+    const rd = roadDistCache[h.id];
+    const dist = rd ? rd.distance_km : haversine(lat, lng, h.lat, h.lng);
+    const eta  = rd ? rd.duration_min : Math.ceil(dist * 3);
+    let avail = 0, cap = 1, eligible = false, bedType = '';
+    if (sev === 'CRITICAL') {
+      eligible = h.icu_avail > 0; avail = h.icu_avail; cap = h.icu_beds; bedType = 'ICU';
+    } else if (sev === 'SERIOUS') {
+      eligible = (h.icu_avail>0||h.general_avail>0);
+      avail = Math.max(h.icu_avail, h.general_avail);
+      cap   = Math.max(h.icu_beds, h.general_beds);
+      bedType = h.icu_avail > 0 ? 'ICU' : 'General';
+    } else {
+      eligible = h.general_avail > 0; avail = h.general_avail; cap = h.general_beds; bedType = 'General';
+    }
+    const prox  = 1 / (dist + 0.1);
+    const beds  = avail / Math.max(cap,1);
+    const score = eligible ? 0.6*prox + 0.4*beds : -9999;
+    const reason = !eligible
+      ? `No ${sev==='CRITICAL'?'ICU':'available'} beds`
+      : null;
+    ST._lastAnalysis.push({
+      ...h, dist, eta, avail, cap, bedType, eligible, prox, beds, score, reason
+    });
+    if (eligible && score > bestScore) { bestScore = score; best = {...h, dist, eta, score, avail, cap, bedType}; }
+  }
+  // Sort analysis by score descending
+  ST._lastAnalysis.sort((a,b) => b.score - a.score);
+  return best;
+}
+
+// ═══════════════════════════════════════════════════════
+//  MAIN DISPATCH ENGINE
+// ═══════════════════════════════════════════════════════
+async function runDispatch() {
+  if (!ST.incidentLatLng) {
+    toast('Click "Set Incident" and pick a location on the map first!','error'); return;
+  }
+  if (!ST.hospitals.length) {
+    toast('Please seed hospital data first!','error'); return;
+  }
+  const patient = document.getElementById('patientName').value.trim() || 'Unknown Patient';
+  const sev = ST.currentSev;
+
+  const btn = document.getElementById('dispatchBtn');
+  btn.innerHTML = '<span class="spin"></span> Processing…'; btn.disabled=true;
+
+  try {
+    // 1. Priority queue insert
+    PQ.push({ patient, severity: sev, weight: SEV_W[sev], time: Date.now() });
+
+    // 2. Greedy hospital selection
+    const {lat, lng} = ST.incidentLatLng;
+    const best = greedySelect(lat, lng, sev);
+    if (!best) { toast('No hospitals with available beds!','error'); btn.innerHTML='<i class="fa-solid fa-truck-medical"></i> Dispatch Emergency'; btn.disabled=false; return; }
+
+    // 3. Real road route via OSRM
+    toast('Fetching real road route…');
+    const route = await getOSRMRoute(lat, lng, best.lat, best.lng);
+
+    // 4. Deduct bed
+    ST.hospitals = ST.hospitals.map(h => {
+      if (h.id === best.id) {
+        if (sev==='CRITICAL'||sev==='SERIOUS') h.icu_avail = Math.max(0, h.icu_avail-1);
+        else h.general_avail = Math.max(0, h.general_avail-1);
+      }
+      return h;
+    });
+    localStorage.setItem('hospitals', JSON.stringify(ST.hospitals));
+
+    // 5. Draw route on real map
+    clearRoutes();
+    drawRoute(route.coords, lat, lng, best.lat, best.lng);
+
+    // 6. Animate ambulance along real road
+    startAmbulanceAnimation(route.coords, route.duration_sec);
+
+    // 7. Record
+    const record = {
+      id: Date.now(), patient, severity: sev,
+      incident: document.getElementById('incidentInput').value || `${lat.toFixed(4)},${lng.toFixed(4)}`,
+      incLat: lat, incLng: lng,
+      hospitalName: best.name, hospitalId: best.id,
+      hospLat: best.lat, hospLng: best.lng,
+      distance_km: route.distance_km,
+      duration_min: route.duration_min,
+      score: best.score,
+      time: new Date().toLocaleTimeString(),
+      timestamp: Date.now(),
+    };
+    ST.dispatches.unshift(record);
+    localStorage.setItem('dispatches', JSON.stringify(ST.dispatches));
+
+    // 8. Show results
+    showResult(record, route);
+    renderHospList();
+    renderHospMarkers();
+    renderHistory();
+    updateStats();
+
+    toast(`🚑 Dispatched to ${best.name} — ${route.distance_km} km, ~${route.duration_min} min ETA`, 'success', 6000);
+
+    // 9. Show reasoning notification
+    showReasoning(best, route, sev);
+
+    // Pan map to show full route
+    const bounds = L.latLngBounds([[lat,lng],[best.lat,best.lng]]);
+    MAP.fitBounds(bounds, { padding:[80,80] });
+
+  } catch(e) {
+    console.error(e);
+    toast(`Routing error: ${e.message}. Check internet connection.`, 'error');
+  }
+
+  btn.innerHTML = '<i class="fa-solid fa-truck-medical"></i> Dispatch Emergency';
+  btn.disabled = false;
+}
+
+// ═══════════════════════════════════════════════════════
+//  ROUTE DRAWING
+// ═══════════════════════════════════════════════════════
+let routeLayer = null;
+let routeGlowLayer = null;
+
+function drawRoute(coords, fromLat, fromLng, toLat, toLng) {
+  // Glow effect (thick, faded)
+  routeGlowLayer = L.polyline(coords, {
+    color: '#00e5ff', weight: 10, opacity: 0.18, lineCap: 'round'
+  }).addTo(MAP);
+
+  // Main route line
+  routeLayer = L.polyline(coords, {
+    color: '#00e5ff', weight: 4, opacity: 0.9, lineCap: 'round',
+    dashArray: '1, 0',
+  }).addTo(MAP);
+
+  // Animate dash (simulates direction flow)
+  let offset = 0;
+  const animRoute = () => {
+    offset = (offset + 1) % 20;
+    if (routeLayer) routeLayer.setStyle({ dashOffset: -offset });
+    if (routeGlowLayer) ST._routeAnim = requestAnimationFrame(animRoute);
+  };
+  ST._routeAnim = requestAnimationFrame(animRoute);
+}
+
+function clearRoutes() {
+  if (routeLayer)     { MAP.removeLayer(routeLayer);     routeLayer = null; }
+  if (routeGlowLayer) { MAP.removeLayer(routeGlowLayer); routeGlowLayer = null; }
+  if (ST.ambMarker)   { MAP.removeLayer(ST.ambMarker);   ST.ambMarker = null; }
+  if (ST._routeAnim)  { cancelAnimationFrame(ST._routeAnim); }
+  if (ST.animTimer)   { clearInterval(ST.animTimer); ST.animTimer = null; }
+  document.getElementById('ambTracker').style.display = 'none';
+  document.getElementById('resultCard').classList.remove('show');
+}
+
+// ═══════════════════════════════════════════════════════
+//  AMBULANCE ANIMATION (moves along route coords)
+// ═══════════════════════════════════════════════════════
+function startAmbulanceAnimation(coords, durationSec) {
+  if (ST.ambMarker) MAP.removeLayer(ST.ambMarker);
+
+  const icon = L.divIcon({
+    html: `<div class="marker-ambulance">🚑</div>`,
+    className: '', iconSize: [40,40], iconAnchor: [20,20]
+  });
+  ST.ambMarker = L.marker(coords[0], { icon, zIndexOffset: 1000 }).addTo(MAP);
+
+  const total = coords.length;
+  let step = 0;
+  ST.totalEtaSec = durationSec;
+
+  // Show tracker card
+  document.getElementById('ambTracker').style.display = 'block';
+
+  const updateTracker = (step) => {
+    const pct = Math.round((step/total)*100);
+    const remaining = Math.max(0, Math.round(ST.totalEtaSec * (1 - step/total)));
+    const remMin = Math.ceil(remaining/60);
+    const distLeft = ((total-step)/total * parseFloat(document.getElementById('etaDist').textContent)).toFixed(1);
+    document.getElementById('at-eta').textContent = `~${remMin} min`;
+    document.getElementById('at-dist').textContent = `${distLeft} km`;
+    document.getElementById('at-bar').style.width = `${pct}%`;
+    document.getElementById('at-status').textContent = step >= total-1 ? '✅ Arrived!' : 'En Route 🚨';
+  };
+
+  // Speed: animate over ~30 seconds regardless of real duration (visual demo)
+  const ANIM_DURATION_MS = Math.min(durationSec * 1000, 45000); // cap at 45s
+  const intervalMs = Math.max(50, ANIM_DURATION_MS / total);
+
+  ST.animTimer = setInterval(() => {
+    step++;
+    if (step >= total) { clearInterval(ST.animTimer); ST.animTimer = null; updateTracker(total); return; }
+    ST.ambMarker.setLatLng(coords[step]);
+    updateTracker(step);
+    // Rotate icon toward next coord (simple bearing)
+    if (step < total-1) {
+      const bearing = getBearing(coords[step], coords[step+1]);
+      const el = ST.ambMarker.getElement();
+      if (el) el.style.transform += ` rotate(${bearing}deg)`;
+    }
+  }, intervalMs);
+}
+
+function getBearing(from, to) {
+  const dLng = (to[1]-from[1]) * Math.PI/180;
+  const lat1 = from[0] * Math.PI/180, lat2 = to[0] * Math.PI/180;
+  const y = Math.sin(dLng)*Math.cos(lat2);
+  const x = Math.cos(lat1)*Math.sin(lat2)-Math.sin(lat1)*Math.cos(lat2)*Math.cos(dLng);
+  return (Math.atan2(y,x)*180/Math.PI+360)%360;
+}
+
+// ═══════════════════════════════════════════════════════
+//  NAVIGATE TO HOSPITAL (from popup)
+// ═══════════════════════════════════════════════════════
+async function navigateTo(lat, lng, id) {
+  if (!ST.incidentLatLng) {
+    toast('Set incident location first (click "Set Incident")','warning'); return;
+  }
+  MAP.closePopup();
+  const h = ST.hospitals.find(x=>x.id===id);
+  if (!h) return;
+  try {
+    clearRoutes();
+    const route = await getOSRMRoute(ST.incidentLatLng.lat, ST.incidentLatLng.lng, lat, lng);
+    drawRoute(route.coords, ST.incidentLatLng.lat, ST.incidentLatLng.lng, lat, lng);
+    toast(`Route to ${h.name}: ${route.distance_km} km, ~${route.duration_min} min`,'success',5000);
+    const bounds = L.latLngBounds([[ST.incidentLatLng.lat,ST.incidentLatLng.lng],[lat,lng]]);
+    MAP.fitBounds(bounds, { padding:[80,80] });
+  } catch(e) { toast('Routing failed. Check internet.','error'); }
+}
+
+// ═══════════════════════════════════════════════════════
+//  RESULT PANEL
+// ═══════════════════════════════════════════════════════
+function showResult(rec, route) {
+  document.getElementById('resultRows').innerHTML = `
+    <div class="result-row"><span class="rkey">Patient</span><span class="rval">${rec.patient}</span></div>
+    <div class="result-row"><span class="rkey">Severity</span><span class="rval">${SEV_ICON[rec.severity]} ${rec.severity}</span></div>
+    <div class="result-row"><span class="rkey">Hospital</span><span class="rval">🏥 ${rec.hospitalName}</span></div>
+    <div class="result-row"><span class="rkey">Road Distance</span><span class="rval">${route.distance_km} km</span></div>
+    <div class="result-row"><span class="rkey">Greedy Score</span><span class="rval">${rec.score?.toFixed(5)}</span></div>
+  `;
+  document.getElementById('etaMin').textContent  = route.duration_min;
+  document.getElementById('etaDist').textContent = `${route.distance_km} km`;
+  document.getElementById('resultCard').classList.add('show');
+  showTab('dispatch');
+}
+
+// ═══════════════════════════════════════════════════════
+//  REASONING NOTIFICATION
+// ═══════════════════════════════════════════════════════
+function showReasoning(chosen, route, sev) {
+  const analysis = ST._lastAnalysis || [];
+  if (!analysis.length) return;
+
+  const chosenEntry = analysis.find(a => a.id === chosen.id);
+  const eligible = analysis.filter(a => a.eligible);
+  const ineligible = analysis.filter(a => !a.eligible);
+
+  // Find the nearest eligible hospital (by road distance)
+  const nearestEligible = [...eligible].sort((a,b) => a.dist - b.dist)[0];
+  const isNearestChosen = nearestEligible && nearestEligible.id === chosen.id;
+
+  // Build reasons text
+  let reasonText = '';
+  if (isNearestChosen) {
+    reasonText = `<strong>✅ ${chosen.name}</strong> is the <em>nearest hospital by road</em> (${route.distance_km} km) ` +
+      `with available <em>${chosen.bedType} beds</em> (${chosen.avail}/${chosen.cap}). ` +
+      `It achieved the <em>highest greedy score</em> of ${chosen.score.toFixed(4)} ` +
+      `using the formula: <em>0.6 × Proximity + 0.4 × Bed Availability</em>.`;
+  } else if (nearestEligible) {
+    const nearDist = nearestEligible.dist;
+    const nearBedRatio = (nearestEligible.avail / Math.max(nearestEligible.cap,1) * 100).toFixed(0);
+    const chosenBedRatio = (chosen.avail / Math.max(chosen.cap,1) * 100).toFixed(0);
+    reasonText = `<strong>✅ ${chosen.name}</strong> was chosen over the closer ` +
+      `<em>${nearestEligible.name}</em> (${nearDist.toFixed(1)} km) because it has ` +
+      `<em>significantly better bed availability</em> (${chosenBedRatio}% vs ${nearBedRatio}%). ` +
+      `The greedy algorithm weighs proximity (60%) and bed capacity (40%) — ` +
+      `${chosen.name} scored <em>${chosen.score.toFixed(4)}</em> vs ${nearestEligible.score.toFixed(4)}. ` +
+      `More beds means faster admission and better patient outcomes.`;
+  } else {
+    reasonText = `<strong>✅ ${chosen.name}</strong> is the <em>only hospital</em> with available beds ` +
+      `for ${sev} severity. Road distance: ${route.distance_km} km, ETA: ~${route.duration_min} min.`;
+  }
+
+  // Add note about ineligible hospitals
+  if (ineligible.length > 0) {
+    const names = ineligible.map(h => h.name).join(', ');
+    reasonText += `<br><br><strong>❌ Excluded:</strong> ${names} — ${ineligible[0].reason}.`;
+  }
+
+  // Build comparison table
+  let compHTML = '';
+  analysis.forEach((h, i) => {
+    const isWinner = h.id === chosen.id;
+    const rankCls = !h.eligible ? 'rx' : i === 0 ? 'r1' : i === 1 ? 'r2' : i === 2 ? 'r3' : 'rn';
+    const rankLabel = !h.eligible ? '✗' : `#${i+1}`;
+
+    compHTML += `
+      <div class="reason-hosp ${isWinner ? 'winner' : ''}">
+        <div class="reason-hosp-rank ${rankCls}">${rankLabel}</div>
+        <span class="reason-hosp-name">${isWinner ? '✅ ' : ''}${h.name}</span>
+        <div class="reason-hosp-info">
+          <span class="reason-tag dist"><i class="fa-solid fa-road" style="margin-right:2px;"></i>${h.dist.toFixed(1)} km</span>
+          ${h.eligible
+            ? `<span class="reason-tag beds">${h.bedType}: ${h.avail}/${h.cap}</span>
+               <span class="reason-tag score">${h.score.toFixed(3)}</span>`
+            : `<span class="reason-tag no">${h.reason}</span>`
+          }
+        </div>
+      </div>`;
+  });
+
+  // Render
+  document.getElementById('reasonBody').innerHTML = `
+    <div class="reason-chosen">
+      <div class="reason-chosen-label"><i class="fa-solid fa-trophy"></i> Best Match — Greedy Algorithm Selection</div>
+      <div class="reason-chosen-name">🏥 ${chosen.name}</div>
+      <div class="reason-chosen-detail">
+        🛣️ Road Distance: <strong style="color:var(--cyan)">${route.distance_km} km</strong> &nbsp;|&nbsp;
+        ⏱️ ETA: <strong style="color:var(--sky)">~${route.duration_min} min</strong> &nbsp;|&nbsp;
+        🛏️ ${chosen.bedType}: <strong style="color:var(--emerald)">${chosen.avail}/${chosen.cap} available</strong>
+      </div>
+    </div>
+
+    <div class="reason-comparison">
+      <div class="reason-comp-title"><i class="fa-solid fa-chart-bar"></i> All ${analysis.length} Hospitals Compared (by Greedy Score)</div>
+      ${compHTML}
+    </div>
+
+    <div class="reason-why">
+      ${reasonText}
+    </div>
+  `;
+
+  document.getElementById('reasoningPanel').classList.add('show');
+
+  // Auto-dismiss after 30 seconds
+  setTimeout(() => {
+    document.getElementById('reasoningPanel')?.classList.remove('show');
+  }, 30000);
+}
+function renderHospList() {
+  const el = document.getElementById('hospList');
+  if (!ST.hospitals.length) {
+    el.innerHTML = `<div class="empty-st"><i class="fa-solid fa-database"></i>Click "Seed Data" to load hospitals</div>`;
+    return;
+  }
+  // Sort by road distance if available, else haversine
+  const sorted = [...ST.hospitals].sort((a,b)=>{
+    if (!ST.incidentLatLng) return 0;
+    const da = roadDistCache[a.id]?.distance_km ?? haversine(ST.incidentLatLng.lat,ST.incidentLatLng.lng,a.lat,a.lng);
+    const db = roadDistCache[b.id]?.distance_km ?? haversine(ST.incidentLatLng.lat,ST.incidentLatLng.lng,b.lat,b.lng);
+    return da - db;
+  });
+  el.innerHTML = sorted.map((h,i)=>{
+    const rd = roadDistCache[h.id];
+    const dist = rd ? rd.distance_km : (ST.incidentLatLng ?
+      haversine(ST.incidentLatLng.lat,ST.incidentLatLng.lng,h.lat,h.lng).toFixed(1) : '—');
+    const eta = rd ? `~${rd.duration_min} min` : '';
+    const hasAvail = h.icu_avail>0||h.general_avail>0;
+    const iconCls = h.icu_avail>5?'ok': h.icu_avail>0?'warn':'full';
+    return `
+      <div class="hosp-item ${i===0&&ST.incidentLatLng?'best-match':''}"
+           onclick="MAP.panTo([${h.lat},${h.lng}]); MAP.setZoom(15);">
+        <div class="hosp-item-head">
+          <div class="hosp-marker-icon ${iconCls}">🏥</div>
+          <div style="flex:1;">
+            <div class="hosp-name">${h.name}</div>
+            <div class="hosp-addr">${h.address}</div>
+          </div>
+          <div style="text-align:right;">
+            <div class="hosp-dist-badge" style="margin-bottom:3px;"><i class="fa-solid fa-road" style="margin-right:3px;"></i>${dist} km</div>
+            ${eta ? `<div style="font-size:.65rem;color:var(--sky);font-weight:600;font-family:var(--mono);">${eta}</div>` : ''}
+          </div>
+        </div>
+        <div class="bed-pills">
+          <span class="bed-pill icu"><i class="fa-solid fa-bed-pulse"></i> ICU: ${h.icu_avail}/${h.icu_beds}</span>
+          <span class="bed-pill gen"><i class="fa-solid fa-bed"></i> Gen: ${h.general_avail}/${h.general_beds}</span>
+        </div>
+        <button class="navigate-btn" onclick="event.stopPropagation(); navigateTo(${h.lat},${h.lng},'${h.id}')">
+          <i class="fa-solid fa-route"></i> Get Route
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderHistory() {
+  const el = document.getElementById('histList');
+  if (!ST.dispatches.length) {
+    el.innerHTML = `<div class="empty-st"><i class="fa-solid fa-inbox"></i>No dispatches yet</div>`;
+    return;
+  }
+  el.innerHTML = ST.dispatches.slice(0,20).map(r=>`
+    <div class="hist-item" onclick="MAP.panTo([${r.hospLat},${r.hospLng}]);MAP.setZoom(14);">
+      <div class="hist-item-row1">
+        <span class="sev-badge ${r.severity.toLowerCase()}">${SEV_ICON[r.severity]} ${r.severity}</span>
+        <strong class="hist-patient" style="margin-left:6px;">${r.patient}</strong>
+        <span class="hist-time">${r.time}</span>
+      </div>
+      <div class="hist-item-row2">
+        🏥 ${r.hospitalName} · ${r.distance_km} km · ~${r.duration_min} min
+      </div>
+    </div>
+  `).join('');
+}
+
+function updateStats() {
+  const icu = ST.hospitals.reduce((s,h)=>s+h.icu_avail,0);
+  const gen = ST.hospitals.reduce((s,h)=>s+h.general_avail,0);
+  const avg = ST.dispatches.length
+    ? (ST.dispatches.reduce((s,d)=>s+d.duration_min,0)/ST.dispatches.length).toFixed(0)+' min'
+    : '—';
+
+  document.getElementById('s-hospitals').textContent  = ST.hospitals.length;
+  document.getElementById('s-dispatches').textContent = ST.dispatches.length;
+  document.getElementById('s-icu').textContent        = icu;
+  document.getElementById('s-general').textContent    = gen;
+  document.getElementById('s-avgeta').textContent     = avg;
+  document.getElementById('qi-icu').textContent       = icu || '—';
+  document.getElementById('qi-gen').textContent       = gen || '—';
+}
+
+// ═══════════════════════════════════════════════════════
+//  SEVERITY BUTTONS
+// ═══════════════════════════════════════════════════════
+function selSev(btn) {
+  document.querySelectorAll('.sev-btn').forEach(b=>{
+    const s=b.dataset.sev;
+    b.className = `sev-btn${ST.currentSev===s?` sel-${s}`:''}`;
+  });
+  ST.currentSev = btn.dataset.sev;
+  document.querySelectorAll('.sev-btn').forEach(b=>{
+    const s=b.dataset.sev;
+    b.className = `sev-btn${s===ST.currentSev?` sel-${s}`:''}`;
+  });
+}
+
+// ═══════════════════════════════════════════════════════
+//  PANEL TABS & TOGGLE
+// ═══════════════════════════════════════════════════════
+function showTab(name) {
+  document.querySelectorAll('.ptab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.panel-section').forEach(s=>s.classList.remove('active'));
+  document.getElementById(`ptab-${name}`).classList.add('active');
+  document.getElementById(`tab-${name}`).classList.add('active');
+}
+
+let panelOpen = true;
+function togglePanel() {
+  panelOpen = !panelOpen;
+  document.getElementById('panel').classList.toggle('collapsed', !panelOpen);
+  const icon = document.getElementById('panelToggleIcon');
+  const toggle = document.getElementById('panelToggle');
+  icon.className = panelOpen ? 'fa-solid fa-chevron-left' : 'fa-solid fa-chevron-right';
+  toggle.style.left = panelOpen ? `calc(var(--panel-w) + 10px)` : '10px';
+}
+
+// ═══════════════════════════════════════════════════════
+//  MOBILE NAVIGATION
+// ═══════════════════════════════════════════════════════
+function toggleMobileMenu() {
+  const menu = document.getElementById('mobileNavMenu');
+  const icon = document.getElementById('hamburgerIcon');
+  const isOpen = menu.classList.toggle('show');
+  icon.className = isOpen ? 'fa-solid fa-xmark' : 'fa-solid fa-bars';
+}
+function closeMobileMenu() {
+  document.getElementById('mobileNavMenu').classList.remove('show');
+  document.getElementById('hamburgerIcon').className = 'fa-solid fa-bars';
+}
+
+function mobileShowMap() {
+  // Hide panel, show map
+  const panel = document.getElementById('panel');
+  panel.classList.remove('mobile-open');
+  panel.classList.add('collapsed');
+  // Update bottom nav active state
+  document.querySelectorAll('.mb-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('mb-map').classList.add('active');
+  // Re-center map
+  if (typeof map !== 'undefined' && map) { setTimeout(() => map.invalidateSize(), 100); }
+}
+
+function mobileShowPanel(tabName) {
+  const panel = document.getElementById('panel');
+  panel.classList.remove('collapsed');
+  panel.classList.add('mobile-open');
+  showTab(tabName);
+  // Update bottom nav active state
+  document.querySelectorAll('.mb-btn').forEach(b => b.classList.remove('active'));
+  const btn = document.getElementById(`mb-${tabName}`);
+  if (btn) btn.classList.add('active');
+}
+
+// ═══════════════════════════════════════════════════════
+//  GEOLOCATION (use real location)
+// ═══════════════════════════════════════════════════════
+function useMyLocation() {
+  if (!navigator.geolocation) return toast('Geolocation not supported','error');
+  navigator.geolocation.getCurrentPosition(pos=>{
+    const ll = L.latLng(pos.coords.latitude, pos.coords.longitude);
+    setIncidentMarker(ll);
+    reverseGeocode(ll.lat, ll.lng).then(n=>{
+      document.getElementById('incidentInput').value = n;
+    });
+    toast('Location set from GPS!','success');
+  }, ()=>toast('Location access denied','warning'));
+}
+
+// ═══════════════════════════════════════════════════════
+//  SEARCH (Nominatim geocoding)
+// ═══════════════════════════════════════════════════════
+let searchTimer;
+document.addEventListener('DOMContentLoaded', ()=>{
+  const si = document.getElementById('searchInput');
+  if (si) si.addEventListener('keydown', async (e)=>{
+    if (e.key==='Enter') {
+      const q = si.value.trim();
+      if (!q) return;
+      try {
+        const r = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q+' Bangalore')}&format=json&limit=1`);
+        const d = await r.json();
+        if (d.length) {
+          const ll = L.latLng(+d[0].lat, +d[0].lon);
+          MAP.panTo(ll); MAP.setZoom(15);
+          setIncidentMarker(ll);
+          document.getElementById('incidentInput').value = d[0].display_name?.split(',').slice(0,3).join(', ')||q;
+          toast(`Found: ${d[0].display_name?.split(',')[0]}`,'success');
+        } else toast('Location not found','warning');
+      } catch(_){ toast('Search failed','error'); }
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════
+//  START APP
+// ═══════════════════════════════════════════════════════
+function startApp() {
+  document.getElementById('authOverlay').classList.add('hide');
+  document.getElementById('app').classList.add('show');
+
+  // Update user info
+  const u = ST.user;
+  document.getElementById('uAvatar').textContent = u.name.charAt(0).toUpperCase();
+  document.getElementById('uName').textContent = u.name;
+
+  // API status
+  if (ST.apiOnline) {
+    document.getElementById('statusPill').className = 'status-pill live';
+    document.getElementById('statusTxt').textContent = 'API Connected';
+  }
+
+  // Init map
+  initMap();
+
+  // Load from storage
+  const savedHospitals = localStorage.getItem('hospitals');
+  const savedDispatches = localStorage.getItem('dispatches');
+  if (savedHospitals) {
+    ST.hospitals = JSON.parse(savedHospitals);
+    afterHospitalsLoaded();
+  }
+  if (savedDispatches) {
+    ST.dispatches = JSON.parse(savedDispatches);
+    renderHistory();
+  }
+  updateStats();
+
+  // Try API hospitals
+  if (ST.token) {
+    loadHospitalsFromAPI().catch(()=>{});
+  }
+
+  toast(`Welcome, ${u.name}! 🚑 Click "Set Incident" to begin.`, 'success', 5000);
+}
+
+// ═══════════════════════════════════════════════════════
+//  INIT ON LOAD
+// ═══════════════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', ()=>{
+  const u = localStorage.getItem('user');
+  const t = localStorage.getItem('token');
+  if (u) {
+    ST.user = JSON.parse(u); ST.token = t||null;
+    if (t) {
+      fetch(`${API}/auth/me`,{headers:{Authorization:`Bearer ${t}`}})
+        .then(r=>{ST.apiOnline=r.ok; if(r.ok){document.getElementById('statusPill').className='status-pill live';document.getElementById('statusTxt').textContent='API Connected';}})
+        .catch(()=>{});
+    }
+    startApp();
+  }
+});
+</script>
+</body>
+</html>

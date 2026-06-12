@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: meddispatch
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ALGORITHM
+        value: HS256
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "1440"
+      - key: DATABASE_URL
+        value: sqlite:///./emergency_healthcare.db
+      - key: APP_NAME
+        value: MedDispatch Emergency Healthcare
+      - key: DEBUG
+        value: "False"
